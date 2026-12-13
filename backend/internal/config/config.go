@@ -1,0 +1,110 @@
+package config
+
+import (
+	"errors"
+	"log/slog"
+	"net"
+	"strconv"
+	"strings"
+)
+
+type Config struct {
+	HTTPAddr      string
+	GinMode       string
+	DBDriver      string
+	DBDSN         string
+	MaxOpenConns  int
+	MaxIdleConns  int
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+	AuthMode      string
+	AppID         string
+	AppSecret     string
+	MerchantToken string
+	Migrate       bool
+	Seed          bool
+	LogLevel      slog.Level
+	LogPath       string
+}
+
+func (r *reader) resolve() (Config, error) {
+	c := Config{
+		HTTPAddr:      r.address("server", "8090"),
+		GinMode:       r.value("server.mode", "release"),
+		DBDriver:      strings.ToLower(r.value("database.driver", "postgres")),
+		DBDSN:         r.value("database.dsn", ""),
+		MaxOpenConns:  r.integer("database.max_open_conns", 20),
+		MaxIdleConns:  r.integer("database.max_idle_conns", 5),
+		RedisAddr:     r.address("redis", "6379"),
+		RedisPassword: r.value("redis.password", ""),
+		RedisDB:       r.integer("redis.db", 0),
+		MerchantToken: r.value("auth.merchant_token", ""),
+		AuthMode:      r.value("auth.mode", "wechat"),
+		AppID:         r.value("wechat.app_id", ""),
+		AppSecret:     r.value("wechat.app_secret", ""),
+		Migrate:       r.boolean("database.auto_migrate"),
+		Seed:          r.boolean("database.seed_catalog"),
+		LogPath:       r.value("log.path", ""),
+	}
+	level := r.value("log.level", "info")
+	if r.err != nil {
+		return Config{}, r.err
+	}
+	if err := c.LogLevel.UnmarshalText([]byte(level)); err != nil {
+		return c, errors.New("invalid LOG_LEVEL")
+	}
+	if c.GinMode != "debug" && c.GinMode != "release" && c.GinMode != "test" {
+		return c, errors.New("invalid server.mode")
+	}
+	if c.RedisDB < 0 {
+		return c, errors.New("invalid REDIS_DB")
+	}
+	if c.MaxOpenConns < 1 || c.MaxIdleConns < 0 || c.MaxIdleConns > c.MaxOpenConns {
+		return c, errors.New("require 0 <= database.max_idle_conns <= database.max_open_conns and a positive pool size")
+	}
+	if c.DBDriver == "postgresql" {
+		c.DBDriver = "postgres"
+	}
+	if c.DBDriver != "mysql" && c.DBDriver != "postgres" {
+		return c, errors.New("DB_DRIVER must be postgres or mysql")
+	}
+	if c.DBDSN == "" {
+		c.DBDSN = r.databaseDSN(c.DBDriver)
+		if r.err != nil {
+			return Config{}, r.err
+		}
+	}
+	if len(c.MerchantToken) < 32 || len(c.MerchantToken) > 256 || strings.ContainsAny(c.MerchantToken, " \t\r\n") {
+		return c, errors.New("MERCHANT_TOKEN must contain 32 to 256 non-space characters")
+	}
+	host, _, _ := net.SplitHostPort(c.HTTPAddr)
+	if !validAddress(c.HTTPAddr, true) {
+		return c, errors.New("invalid HTTP_ADDR")
+	}
+	if !validAddress(c.RedisAddr, false) {
+		return c, errors.New("invalid REDIS_ADDR")
+	}
+	switch c.AuthMode {
+	case "dev":
+		if !net.ParseIP(host).IsLoopback() {
+			return c, errors.New("AUTH_MODE=dev requires a loopback HTTP_ADDR")
+		}
+	case "wechat":
+		if c.AppID == "" || c.AppID == "touristappid" || c.AppSecret == "" {
+			return c, errors.New("WECHAT_APP_ID and WECHAT_APP_SECRET are required for WeChat login")
+		}
+	default:
+		return c, errors.New("AUTH_MODE must be dev or wechat")
+	}
+	return c, nil
+}
+
+func validAddress(addr string, allowEmptyHost bool) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || (!allowEmptyHost && host == "") || strings.ContainsAny(host, " \t\r\n/") {
+		return false
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && n > 0
+}

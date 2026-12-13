@@ -1,0 +1,7 @@
+.edit-page { padding-top: 24rpx; }
+.field-label { width: 168rpx; }
+.cell input { font-size: 30rpx; height: 80rpx; }
+.tag { min-width: 106rpx; height: 60rpx; background: #f3f4f7; color: #5f636c; font-size: 26rpx; margin-right: 18rpx; border-radius: 40rpx; }
+.tag.active { background: #e9f3ff; color: #006ae1; font-weight: 600; }
+.address-notice { padding: 0 16rpx 40rpx; font-size: 24rpx; }
+.danger { border-radius: 30rpx; font-weight: 400; height: 100rpx; }

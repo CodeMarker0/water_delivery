@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+*.go text eol=lf
+*.jpg binary
+*.png binary
+preview/index.html linguist-generated=true

@@ -1,0 +1,40 @@
+@import "../../ui/bill.wxss";
+.detail-page { padding-top: 22rpx; padding-bottom: 24rpx; }
+.progress { padding: 0; overflow: hidden; }
+.progress-image { position: relative; height: 274rpx; background: #e3f3ff; }
+.progress-image image { width: 100%; height: 100%; }
+.progress-image .grey { filter: grayscale(1); }
+.progress-copy { position: absolute; top: 66rpx; left: 36rpx; color: #122336; }
+.status-title { font-size: 49rpx; font-weight: 700; letter-spacing: -1.3rpx; }
+.status-desc { font-size: 27rpx; line-height: 1.35; color: #394f63; margin-top: 10rpx; }
+.steps { padding: 26rpx 20rpx 22rpx; }
+.step { position: relative; text-align: center; color: #8a8f98; }
+.point { width: 34rpx; height: 34rpx; margin: 0 auto 12rpx; position: relative; border-radius: 50%; border: 3rpx solid #dee1e7; background: #fff; }
+.point image { width: 25rpx; height: 25rpx; }
+.point-core { width: 12rpx; height: 12rpx; border-radius: 50%; background: white; }
+.point-name { font-size: 25rpx; }
+.step + .step::before {
+  position: absolute; content: ''; background: #e6e8ed;
+  height: 4rpx; top: 15rpx; width: calc(100% - 56rpx); left: calc(-50% + 28rpx);
+}
+.step.reached { color: #0874e4; }
+.step.current { font-weight: 600; }
+.reached .point, .step + .step.reached::before { background: var(--blue); border-color: var(--blue); }
+.current .point { box-shadow: 0 0 0 8rpx rgba(8,122,246,.10); }
+.detail-address .cell { font-size: 28rpx; min-height: 90rpx; }
+.detail-address .delivery-address { padding: 26rpx 0; }
+.arrival { margin-left: 14rpx; }
+.detail-address .address-title { font-size: 31rpx; }
+.order-note { align-items: flex-start; font-size: 27rpx; line-height: 1.6; padding: 26rpx 0; overflow-wrap: anywhere; }
+.note-title { margin-right: 24rpx; }
+.detail-page .order-line { padding: 20rpx 0; }
+.detail-page .order-photo { width: 126rpx; height: 126rpx; }
+.detail-page .totals { padding: 12rpx 0; }
+.detail-page .total-row { min-height: 52rpx; }
+.return-summary, .bill-net { min-height: 80rpx; font-size: 28rpx; }
+.bill-net .amount { font-size: 38rpx; }
+.order-meta { font-size: 27rpx; }
+.order-meta .cell { min-height: 90rpx; }
+.copy { justify-content: flex-end; }
+.copy image { width: 30rpx; height: 30rpx; margin-left: 12rpx; }
+.cancel-order { color: #4c5059; background: #f1f2f5; }

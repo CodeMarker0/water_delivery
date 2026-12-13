@@ -1,0 +1,57 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/shop.wxml" />
+<view class="home-bar {{solid ? 'solid' : ''}}" style="padding-top:{{nav.status}}px">
+  <view class="row" style="height:{{nav.bar}}px">
+    <view class="row destination" style="max-width:{{nav.usable}}px" bindtap="chooseAddress" hover-class="pressed" hover-stay-time="70" aria-role="button">
+      <image class="home-pin" src="/assets/icons/location.png" />
+      <text class="truncate">{{address ? address.area : '选择收货地址'}}</text>
+      <image class="home-down" src="/assets/icons/down.png" />
+      <text class="arrival-hint" wx:if="{{address}}">{{estimate}}</text>
+    </view>
+  </view>
+</view>
+
+<view wx:if="{{error || loading}}" class="empty" style="margin-top:{{nav.total}}px">
+  <view class="empty-title">{{error || '正在加载商品…'}}</view>
+  <button wx:if="{{error}}" class="secondary" bindtap="loadShop">重新加载</button>
+</view>
+<block wx:else>
+<view wx:if="{{covers.length}}" class="showcase" style="height:calc(750rpx + {{inset}}px)">
+  <swiper class="covers" circular="{{true}}" duration="400" current="{{slide}}" bindchange="changeSlide">
+    <swiper-item wx:for="{{covers}}" wx:key="id">
+      <view class="scene" data-id="{{item.id}}" bindtap="inspect" style="background:{{item.color}};top:{{inset}}px">
+        <image wx:if="{{inset > 0}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" />
+        <image class="scene-image" src="{{item.image}}" mode="aspectFill" />
+        <view class="cover-copy">
+          <view class="cover-title">{{item.title}}</view>
+          <view class="cover-sub">{{item.sub}}</view>
+          <button class="row order-now tap" data-id="{{item.id}}" catchtap="buyNow" hover-class="squish" hover-stay-time="70">
+            <text class="order-now-price">¥{{item.amount}}</text>
+            <text>立即订购</text>
+          </button>
+        </view>
+      </view>
+    </swiper-item>
+  </swiper>
+  <view class="slide-dots row">
+    <view wx:for="{{covers}}" wx:key="id" class="dot-hit center" bindtap="jumpSlide" data-index="{{index}}">
+      <view class="dot {{index === slide ? 'current' : ''}}"></view>
+    </view>
+  </view>
+</view>
+<view wx:else style="height:calc(66rpx + {{nav.total}}px)"></view>
+
+<view class="catalog {{bag.count ? 'has-bag' : ''}}">
+  <view class="filters split {{stuck ? 'sticky' : ''}}" style="top:{{nav.total}}px">
+    <view class="row fill tabs">
+      <view wx:for="{{categories}}" wx:key="*this" class="filter center {{category === item ? 'chosen' : ''}}" bindtap="filter" data-name="{{item}}" hover-class="pressed" hover-stay-time="70">{{item}}</view>
+    </view>
+    <button class="find center" bindtap="search" aria-label="搜索商品" hover-class="pressed">
+      <image src="/assets/icons/search.png" />
+    </button>
+  </view>
+  <template is="products" data="{{list,cart,limit}}" />
+  <view wx:if="{{!list.length}}" class="empty muted">该分类暂无商品</view>
+</view>
+<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit}}" />
+</block>

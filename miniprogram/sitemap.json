@@ -1,0 +1,4 @@
+{
+  "desc": "本地体验版不参与微信搜索",
+  "rules": [{ "action": "disallow", "page": "*" }]
+}

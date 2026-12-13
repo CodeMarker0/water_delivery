@@ -1,0 +1,13 @@
+.identity { padding: 52rpx 8rpx 54rpx; }
+.avatar {
+  width: 132rpx; height: 132rpx; border-radius: 50%;
+  background: linear-gradient(150deg,#76b7ff,#1367d4);
+  color: #fff; font-size: 56rpx; font-weight: 500; margin-right: 28rpx;
+}
+.profile-name { font-size: 42rpx; font-weight: 650; margin-bottom: 6rpx; }
+.profile-phone { font-size: 28rpx; }
+.cell { min-height: 112rpx; }
+.cell-icon { margin-right: 26rpx; }
+.version { margin-top: 54rpx; color: #878b94; font-size: 24rpx; text-align: center; }
+.help-content { max-height: 46vh; }
+.help-text { font-size: 29rpx; margin: 18rpx 0; }

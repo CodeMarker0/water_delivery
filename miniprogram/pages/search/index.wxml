@@ -1,0 +1,24 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<import src="../../ui/shop.wxml" />
+<template is="header" data="{{nav,title:'搜索商品',white:true}}" />
+<view class="search-field row">
+  <image class="search-icon" src="/assets/icons/search-muted.png" />
+  <input class="fill" focus="{{focused}}" placeholder="搜索品牌、品类或容量" confirm-type="search" maxlength="40" value="{{word}}" bindinput="input" bindblur="blur" />
+  <button class="clear-word center" wx:if="{{word}}" bindtap="clear" aria-label="清除搜索">
+    <image src="/assets/icons/close-white.png" />
+  </button>
+</view>
+<view class="discover" wx:if="{{!word}}">
+  <view class="discover-title">常用搜索</view>
+  <view class="suggestions row">
+    <view class="suggestion" wx:for="{{suggestions}}" wx:key="*this" bindtap="suggest" data-word="{{item}}" hover-class="pressed">{{item}}</view>
+  </view>
+</view>
+<view wx:elif="{{!list.length}}" class="empty">
+  <view class="empty-title">没有找到相关商品</view>
+  <view class="muted">换个品牌或容量试试</view>
+</view>
+<template wx:else is="products" data="{{list,cart,limit}}" />
+<view wx:if="{{bag.count}}" class="footer-space"></view>
+<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit}}" />

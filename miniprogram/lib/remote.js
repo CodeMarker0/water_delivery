@@ -1,0 +1,123 @@
+const api = require('./api')
+const catalog = require('./catalog')
+const store = require('./store')
+const { serverDays, serverDelivery } = require('./time')
+
+const enabled = () => !!api.origin()
+let catalogRequest
+let listVersion = 0
+
+// Sessions and demo data never share a store. Ignore responses from a previous mode.
+async function fetchData(path, options) {
+  const host = api.origin()
+  const response = await api.request(path, options)
+  if (api.origin() !== host) throw new Error('数据源已切换')
+  return response
+}
+
+function loadCatalog() {
+  if (catalogRequest) return catalogRequest
+  catalogRequest = fetchData('/catalog', { publicAccess: true }).then(data => {
+    catalog.applyProducts(data.products, data.rules)
+    return serverDays(data)
+  }).finally(() => { catalogRequest = null })
+  return catalogRequest
+}
+
+async function addresses() {
+  const data = await fetchData('/addresses')
+  store.read().addresses = data.addresses
+}
+
+async function putAddress(id, contact, isDefault, pick) {
+  const path = '/addresses' + (id ? '/' + encodeURIComponent(id) : '')
+  const address = await fetchData(path, {
+    method: id ? 'PUT' : 'POST', data: { ...contact, isDefault }
+  })
+  const state = store.read()
+  const others = state.addresses.filter(a => a.id !== address.id)
+  if (address.isDefault) others.unshift(address)
+  else others.push(address)
+  state.addresses = others
+  if (pick || address.isDefault) store.selectAddress(address.id)
+}
+
+async function deleteAddress(id) {
+  await fetchData('/addresses/' + encodeURIComponent(id), { method: 'DELETE' })
+  const state = store.read()
+  state.addresses = state.addresses.filter(item => item.id !== id)
+}
+
+function receipt(data) {
+  const items = {}
+  let count = 0
+  let barrels = 0
+  const lines = data.lines.map(line => {
+    items[line.id] = line.qty
+    count += line.qty
+    if (line.returnable) barrels += line.qty
+    return {
+      ...line, image: catalog.imageFor(line.id),
+      amount: catalog.money(line.price), lineAmount: catalog.money(line.price * line.qty)
+    }
+  })
+  return {
+    id: data.id, createdAt: data.createdAt, updatedAt: data.updatedAt, finishedAt: data.finishedAt,
+    state: data.state, note: data.note, address: data.address, online: true,
+    deliveryText: serverDelivery(data), items,
+    bill: {
+      lines, count, barrels, returns: data.returns, subtotal: catalog.money(data.subtotal),
+      deposit: catalog.money(data.deposit), total: catalog.money(data.total)
+    }
+  }
+}
+
+function remember(data) {
+  const order = receipt(data)
+  const state = store.read()
+  const prev = state.orders.find(o => o.id === order.id)
+  if (prev && (prev.updatedAt > order.updatedAt || ['done', 'cancelled'].includes(prev.state))) return prev
+  listVersion++
+  state.orders = [order, ...state.orders.filter(o => o.id !== order.id)].sort((a, b) => b.createdAt - a.createdAt)
+  return order
+}
+
+async function orders(offset = 0) {
+  const version = ++listVersion
+  const data = await fetchData('/orders?limit=50&offset=' + offset)
+  if (version !== listVersion) return
+  const state = store.read()
+  const rows = data.orders.map(receipt)
+  const existing = offset ? state.orders : []
+  state.orders = existing.concat(rows.filter(o => !existing.some(old => old.id === o.id)))
+  state.hasMore = data.orders.length === data.limit
+}
+
+async function detail(id) {
+  return remember(await fetchData('/orders/' + encodeURIComponent(id)))
+}
+
+async function finish(id, action) {
+  return remember(await fetchData('/orders/' + encodeURIComponent(id) + '/' + action, { method: 'POST' }))
+}
+
+function attemptKey() {
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
+}
+
+async function submit(page) {
+  const { address, items, bill, note, slot, fromCart } = page.data
+  const data = {
+    addressId: address.id, items, returns: bill.returns, slotId: slot.id, note,
+    expectedTotal: Math.round(Number(bill.total) * 100)
+  }
+  // If the response was lost, retrying an unchanged checkout reuses the same key.
+  const signature = JSON.stringify(data)
+  if (!page.attempt || page.attempt.signature !== signature) page.attempt = { key: attemptKey(), signature }
+  const confirmed = await fetchData('/orders', { method: 'POST', data, key: page.attempt.key })
+  const order = remember(confirmed)
+  if (fromCart) store.emptyCart()
+  return order
+}
+
+module.exports = { enabled, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }

@@ -1,0 +1,11 @@
+@import "../../ui/shop.wxss";
+page { background: #fff; }
+.search-field { background: #f2f3f5; border-radius: 24rpx; height: 80rpx; margin: 24rpx 38rpx 16rpx; padding: 0 12rpx 0 22rpx; }
+.search-icon { width: 36rpx; height: 36rpx; margin-right: 12rpx; }
+.search-field input { height: 80rpx; font-size: 30rpx; }
+.clear-word { width: 60rpx; height: 70rpx; }
+.clear-word image { background: #a1a6ae; width: 34rpx; height: 34rpx; border-radius: 50%; padding: 2rpx; }
+.discover { padding: 32rpx 38rpx; }
+.discover-title { font-size: 34rpx; font-weight: 600; margin: 10rpx 0 30rpx; }
+.suggestions { flex-wrap: wrap; }
+.suggestion { padding: 16rpx 28rpx; margin: 0 18rpx 18rpx 0; background: var(--paper); border-radius: 40rpx; font-size: 27rpx; }

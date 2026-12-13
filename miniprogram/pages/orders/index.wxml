@@ -1,0 +1,45 @@
+<import src="../../ui/common.wxml" />
+<template is="section-header" data="{{nav,title:'我的订单'}}" />
+<view class="order-filters" style="top:{{nav.total}}px">
+  <view class="row segment">
+    <view wx:for="{{options}}" wx:key="key" class="fill center segment-item {{item.key === filter ? 'active' : ''}}" data-key="{{item.key}}" bindtap="choose">{{item.name}}</view>
+  </view>
+</view>
+<view class="page-body order-page">
+  <view class="empty" wx:if="{{error}}">
+    <view class="empty-title">{{error}}</view>
+    <button class="secondary" bindtap="retry">重新加载</button>
+  </view>
+  <view class="empty muted" wx:elif="{{fetching && !list.length}}">正在加载订单…</view>
+  <view class="empty" wx:elif="{{!list.length && !hasMore}}">
+    <view class="empty-title">{{placeholders[filter]}}</view>
+    <button class="secondary" hover-class="pressed" bindtap="shop">去订水</button>
+  </view>
+  <view wx:for="{{list}}" wx:for-item="order" wx:key="id" class="group order-card" bindtap="viewOrder" data-id="{{order.id}}">
+    <view class="split order-top">
+      <text class="order-state {{order.active ? 'blue' : ''}} {{order.status === 'cancelled' ? 'muted' : ''}}">{{order.statusText}}</text>
+      <view class="row order-time">{{order.time}}<template is="chevron" /></view>
+    </view>
+    <view class="row summary-product" wx:for="{{order.bill.lines}}" wx:key="id">
+      <view class="photo summary-photo"><image src="{{item.image}}" mode="aspectFit" /></view>
+      <view class="fill">
+        <view class="order-name">{{item.name}}</view>
+        <view class="order-spec">{{item.spec}}</view>
+      </view>
+      <text class="muted label">× {{item.qty}}</text>
+    </view>
+    <view class="summary-address row">
+      <image src="/assets/icons/location.png" />
+      <text class="truncate">{{order.address.area}} {{order.address.room}}</text>
+    </view>
+    <view class="split order-cost divider-top">
+      <view class="row">
+        <text class="muted label">共 {{order.bill.count}} 件</text>
+        <text class="summary-total">合计 ¥{{order.bill.total}}</text>
+      </view>
+      <button wx:if="{{order.active}}" class="secondary tap again" data-id="{{order.id}}" catchtap="viewOrder" hover-class="squish" hover-stay-time="70">查看进度</button>
+      <button wx:else class="secondary tap again" data-id="{{order.id}}" catchtap="again" hover-class="squish" hover-stay-time="70">再来一单</button>
+    </view>
+  </view>
+  <button class="blue" wx:if="{{hasMore}}" bindtap="more">{{fetching ? '加载中…' : '查看更多订单'}}</button>
+</view>

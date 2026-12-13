@@ -1,0 +1,17 @@
+@import "../../ui/bill.wxss";
+.order-filters { position: sticky; z-index: 5; background: var(--paper); padding: 30rpx 32rpx 28rpx; }
+.segment { padding: 6rpx; border-radius: 22rpx; background: #e7e8ed; }
+.segment-item { height: 60rpx; border-radius: 17rpx; font-size: 27rpx; color: #4c5159; }
+.segment-item.active { background: #fff; color: var(--ink); box-shadow: 0 2rpx 6rpx rgba(15,19,26,.11); font-weight: 600; }
+.order-page { padding-bottom: 20rpx; }
+.order-top { height: 104rpx; }
+.order-time { font-size: 25rpx; color: var(--gray); }
+.order-time .chevron { margin-right: -6rpx; }
+.order-state { font-size: 33rpx; font-weight: 600; }
+.summary-product { margin: 6rpx 0 22rpx; }
+.summary-photo { width: 125rpx; height: 125rpx; margin-right: 22rpx; }
+.summary-address { margin: 30rpx 0 24rpx; color: var(--gray); font-size: 26rpx; }
+.summary-address image { width: 30rpx; height: 30rpx; margin-right: 9rpx; opacity: .55; }
+.order-cost { min-height: 110rpx; }
+.summary-total { font-size: 30rpx; font-weight: 600; margin-left: 18rpx; }
+.again { height: 66rpx; padding: 0 30rpx; font-size: 27rpx; }

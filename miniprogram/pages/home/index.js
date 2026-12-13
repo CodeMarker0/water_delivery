@@ -1,0 +1,57 @@
+const { categories, products, covers } = require('../../lib/catalog')
+const { initialShop, shop } = require('../../lib/shop')
+const { currentAddress } = require('../../lib/store')
+const { metrics, go } = require('../../lib/ui')
+const { deliveryDays } = require('../../lib/time')
+const remote = require('../../lib/remote')
+
+Page({
+  data: {
+    ...initialShop(true),
+    categories, covers, list: products, category: '全部', slide: 0, solid: false
+  },
+  ...shop,
+  onLoad() {
+    const nav = metrics()
+    const inset = Math.max(0, Math.round(nav.total + 6 - nav.width * .215))
+    this.setData({ nav, inset })
+  },
+  onShow() {
+    if (remote.enabled()) return this.loadShop()
+    this.renderShop(deliveryDays())
+  },
+  async loadShop() {
+    this.setData({ error: '', loading: !this.data.address && !this.data.ready })
+    try {
+      const [days] = await Promise.all([remote.loadCatalog(), remote.addresses()])
+      this.renderShop(days)
+    } catch (error) {
+      this.setData({ loading: false, error: error.message })
+    }
+  },
+  renderShop(days) {
+    const first = days[0]
+    const slot = first.slots[0]
+    const estimate = slot.id === 'soon' ? slot.hint + '送达' : '可约' + first.name + ' ' + slot.label.slice(0, 5)
+    const category = this.data.category
+    this.setData({
+      address: currentAddress(), estimate, loading: false, ready: true, error: '',
+      covers: covers.slice(), list: products.filter(p => category === '全部' || p.category === category)
+    })
+    this.refreshShop()
+  },
+  onPageScroll({ scrollTop }) {
+    const { nav, inset } = this.data
+    const solid = scrollTop > 16
+    const stuck = scrollTop >= (nav.width * 688 / 750 + inset - nav.total - 1)
+    if (solid !== this.data.solid || stuck !== this.data.stuck) this.setData({ solid, stuck })
+  },
+  chooseAddress() { go('address', '?pick=1') },
+  search() { go('search') },
+  changeSlide(event) { this.setData({ slide: event.detail.current }) },
+  jumpSlide(event) { this.setData({ slide: Number(event.currentTarget.dataset.index) }) },
+  filter(event) {
+    const category = event.currentTarget.dataset.name
+    this.setData({ category, list: products.filter(p => category === '全部' || p.category === category) })
+  }
+})

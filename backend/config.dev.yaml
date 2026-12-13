@@ -1,0 +1,34 @@
+# 本地联调。真实口令放在同目录 .env 或进程环境变量中。
+env_file: .env
+
+server:
+  host: 127.0.0.1
+  port: 8090
+  mode: debug
+
+database:
+  driver: postgres
+  host: 127.0.0.1
+  port: 5432
+  username: water_delivery
+  password: "${DB_PASSWORD}"
+  dbname: water_delivery
+  sslmode: disable
+  max_open_conns: 20
+  max_idle_conns: 5
+  auto_migrate: true
+  seed_catalog: true
+
+redis:
+  host: 127.0.0.1
+  port: 6387
+  password: "${REDIS_PASSWORD}"
+  db: 0
+
+auth:
+  mode: dev
+  merchant_token: "${MERCHANT_TOKEN}"
+
+log:
+  level: info
+  path: ""

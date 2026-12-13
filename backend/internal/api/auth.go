@@ -1,0 +1,190 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/CodeMarker0/water_delivery/backend/internal/shop"
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+)
+
+const sessionLifetime = 7 * 24 * time.Hour
+
+var invalidCode = errors.New("invalid WeChat code")
+var wechatUnavailable = errors.New("WeChat unavailable")
+
+type loginInput struct {
+	Code      string `json:"code"`
+	DeviceKey string `json:"deviceKey"`
+}
+type loginResult struct {
+	Token     string `json:"token"`
+	DeviceKey string `json:"deviceKey,omitempty"`
+	ExpiresIn int    `json:"expiresIn"`
+}
+
+func secret() string {
+	var block [32]byte
+	rand.Read(block[:])
+	return hex.EncodeToString(block[:])
+}
+
+func digest(text string) string {
+	h := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(h[:])
+}
+
+// Never relay the WeChat session key, URL, or raw provider errors to the client or the logs.
+func (a *API) exchange(ctx context.Context, code string) (string, error) {
+	if code == "" || len(code) > 256 {
+		return "", invalidCode
+	}
+	query := url.Values{
+		"appid": {a.cfg.AppID}, "secret": {a.cfg.AppSecret},
+		"js_code": {code}, "grant_type": {"authorization_code"},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.weixin.qq.com/sns/jscode2session?"+query.Encode(), nil)
+	if err != nil {
+		return "", wechatUnavailable
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return "", wechatUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", wechatUnavailable
+	}
+	var result struct {
+		OpenID string `json:"openid"`
+		Code   int    `json:"errcode"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&result) != nil {
+		return "", wechatUnavailable
+	}
+	if result.Code == 40029 || result.Code == 40163 {
+		return "", invalidCode
+	}
+	if result.Code != 0 || result.OpenID == "" {
+		return "", wechatUnavailable
+	}
+	return digest("wx:" + a.cfg.AppID + ":" + result.OpenID), nil
+}
+
+func (a *API) login(c *gin.Context) {
+	var in loginInput
+	if !bind(c, &in) {
+		return
+	}
+	ctx := c.Request.Context()
+	var subject string
+	var result loginResult
+	if a.cfg.AuthMode == "dev" {
+		// The development device credential is independent of the SQL customer ID.
+		if in.Code != "" {
+			fail(c, shop.Invalid)
+			return
+		}
+		key := in.DeviceKey
+		if key == "" {
+			key = secret()
+			result.DeviceKey = key
+		}
+		if _, err := hex.DecodeString(key); err != nil || len(key) != 64 {
+			fail(c, shop.Invalid)
+			return
+		}
+		subject = digest("dev:" + key)
+	} else {
+		if in.DeviceKey != "" {
+			fail(c, shop.Invalid)
+			return
+		}
+		var err error
+		subject, err = a.exchange(ctx, in.Code)
+		if err != nil {
+			if errors.Is(err, invalidCode) {
+				reject(c, 401, "invalid_login", "微信登录凭证已过期，请重试")
+			} else {
+				reject(c, 502, "login_unavailable", "微信登录暂时不可用")
+			}
+			return
+		}
+	}
+	id, err := a.shop.Identify(ctx, subject)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	result.Token = secret()
+	result.ExpiresIn = int(sessionLifetime / time.Second)
+	err = a.cache.Set(ctx, a.sessionKey(result.Token), id, sessionLifetime).Err()
+	if err != nil {
+		reject(c, 503, "session_unavailable", "登录服务暂时不可用")
+		return
+	}
+	c.JSON(200, result)
+}
+
+func (a *API) sessionKey(token string) string {
+	// Customer IDs are local to a database. A driver or DSN change must invalidate old sessions.
+	namespace := digest(a.cfg.DBDriver + "\x00" + a.cfg.DBDSN + "\x00" + a.cfg.AppID)
+	return "water:v1:" + a.cfg.AuthMode + ":" + namespace + ":" + digest(token)
+}
+
+func bearer(c *gin.Context) string {
+	raw := c.GetHeader("Authorization")
+	token, ok := strings.CutPrefix(raw, "Bearer ")
+	if !ok || len(token) > 256 {
+		return ""
+	}
+	return token
+}
+
+func (a *API) customer(c *gin.Context) {
+	token := bearer(c)
+	if len(token) != 64 {
+		reject(c, 401, "unauthorized", "请先登录")
+		return
+	}
+	id, err := a.cache.Get(c.Request.Context(), a.sessionKey(token)).Uint64()
+	if errors.Is(err, redis.Nil) {
+		reject(c, 401, "unauthorized", "登录已过期")
+		return
+	}
+	if err != nil || id == 0 {
+		reject(c, 503, "session_unavailable", "登录服务暂时不可用")
+		return
+	}
+	c.Set("scope", shop.Scope{CustomerID: id})
+	c.Next()
+}
+
+func (a *API) merchant(c *gin.Context) {
+	token := bearer(c)
+	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.cfg.MerchantToken)) != 1 {
+		reject(c, 401, "unauthorized", "请使用水站管理凭证")
+		return
+	}
+	c.Set("scope", shop.Scope{Merchant: true})
+	c.Next()
+}
+
+func (a *API) logout(c *gin.Context) {
+	if err := a.cache.Del(c.Request.Context(), a.sessionKey(bearer(c))).Err(); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

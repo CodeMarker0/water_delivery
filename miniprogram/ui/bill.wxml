@@ -1,0 +1,10 @@
+<template name="totals">
+  <view class="totals">
+    <view class="split total-row"><text>商品金额</text><text>¥{{bill.subtotal}}</text></view>
+    <view class="split total-row" wx:if="{{bill.barrels}}">
+      <text>水桶押金<text class="deposit-count">（{{bill.barrels - bill.returns}} 个）</text></text>
+      <text>¥{{bill.deposit}}</text>
+    </view>
+    <view class="split total-row"><text>配送费</text><text>免配送费</text></view>
+  </view>
+</template>

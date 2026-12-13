@@ -1,0 +1,226 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/CodeMarker0/water_delivery/backend/internal/config"
+	"github.com/CodeMarker0/water_delivery/backend/internal/shop"
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+)
+
+type API struct {
+	cfg    config.Config
+	shop   *shop.Service
+	cache  *redis.Client
+	client *http.Client
+}
+
+func New(cfg config.Config, service *shop.Service, cache *redis.Client) *gin.Engine {
+	a := &API{cfg: cfg, shop: service, cache: cache, client: &http.Client{
+		Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+	r := gin.New()
+	r.SetTrustedProxies(nil)
+	r.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
+		slog.Error("unhandled request error", "route", c.FullPath())
+		reject(c, 500, "internal", "操作失败，请稍后重试")
+	}), func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-Content-Type-Options", "nosniff")
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.NoRoute(func(c *gin.Context) { fail(c, shop.Missing) })
+	r.GET("/healthz", a.health)
+	registerDesk(r)
+	v := r.Group("/api/v1")
+	v.GET("/catalog", a.catalog)
+	v.POST("/session", a.login)
+	user := v.Group("", a.customer)
+	user.DELETE("/session", a.logout)
+	user.GET("/addresses", a.addresses)
+	user.POST("/addresses", a.saveAddress)
+	user.PUT("/addresses/:id", a.saveAddress)
+	user.DELETE("/addresses/:id", a.removeAddress)
+	user.POST("/orders/quote", a.quote)
+	user.POST("/orders", a.place)
+	user.GET("/orders", a.orders)
+	user.GET("/orders/:id", a.detail)
+	user.POST("/orders/:id/cancel", a.change("cancel"))
+	user.POST("/orders/:id/receive", a.change("receive"))
+	merchant := v.Group("/merchant", a.merchant)
+	merchant.GET("/orders", a.orders)
+	merchant.GET("/orders/:id", a.detail)
+	for _, action := range []string{"accept", "dispatch", "complete", "cancel"} {
+		merchant.POST("/orders/:id/"+action, a.change(action))
+	}
+	return r
+}
+
+func scope(c *gin.Context) shop.Scope { return c.MustGet("scope").(shop.Scope) }
+
+func reject(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, shop.Problem{Code: code, Message: message})
+}
+
+func fail(c *gin.Context, err error) {
+	var p *shop.Problem
+	if !errors.As(err, &p) {
+		// Do not log request data, contact details, driver messages or access tokens.
+		slog.Error("storage operation failed", "route", c.FullPath())
+		reject(c, 503, "unavailable", "服务暂时不可用，请稍后重试")
+		return
+	}
+	status := 400
+	switch p {
+	case shop.Missing:
+		status = 404
+	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable:
+		status = 409
+	}
+	reject(c, status, p.Code, p.Message)
+}
+
+func bind(c *gin.Context, value any) bool {
+	if c.ContentType() != "application/json" {
+		reject(c, 415, "invalid_content_type", "请发送 JSON 数据")
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 16384))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(value) != nil || decoder.Decode(new(any)) != io.EOF {
+		fail(c, shop.Invalid)
+		return false
+	}
+	return true
+}
+
+func (a *API) health(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	sql, err := a.shop.DB.DB()
+	if err != nil || sql.PingContext(ctx) != nil || a.cache.Ping(ctx).Err() != nil {
+		reject(c, 503, "not_ready", "数据库或缓存暂不可用")
+		return
+	}
+	c.JSON(200, gin.H{"status": "ok", "database": a.cfg.DBDriver, "redis": "ok"})
+}
+
+func (a *API) catalog(c *gin.Context) {
+	products, err := a.shop.Catalog(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	now := a.shop.Now()
+	c.JSON(200, gin.H{"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli()})
+}
+
+func (a *API) addresses(c *gin.Context) {
+	rows, err := a.shop.Addresses(c.Request.Context(), scope(c).CustomerID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"addresses": rows})
+}
+
+func (a *API) saveAddress(c *gin.Context) {
+	var in shop.AddressInput
+	if !bind(c, &in) {
+		return
+	}
+	addr, err := a.shop.PutAddress(c.Request.Context(), scope(c).CustomerID, c.Param("id"), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	status := 200
+	if c.Request.Method == http.MethodPost {
+		status = 201
+	}
+	c.JSON(status, addr)
+}
+
+func (a *API) removeAddress(c *gin.Context) {
+	if err := a.shop.DeleteAddress(c.Request.Context(), scope(c).CustomerID, c.Param("id")); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (a *API) quote(c *gin.Context) {
+	var in shop.Purchase
+	if !bind(c, &in) {
+		return
+	}
+	result, err := a.shop.Quote(c.Request.Context(), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, result)
+}
+
+func (a *API) place(c *gin.Context) {
+	var in shop.PlaceInput
+	if !bind(c, &in) {
+		return
+	}
+	order, replay, err := a.shop.Place(c.Request.Context(), scope(c).CustomerID, c.GetHeader("Idempotency-Key"), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	status := 201
+	if replay {
+		status = 200
+	}
+	c.JSON(status, order)
+}
+
+func (a *API) orders(c *gin.Context) {
+	limit, e1 := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, e2 := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if e1 != nil || e2 != nil {
+		fail(c, shop.Invalid)
+		return
+	}
+	rows, err := a.shop.List(c.Request.Context(), scope(c), c.Query("state"), offset, limit)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"orders": rows, "offset": offset, "limit": limit})
+}
+
+func (a *API) detail(c *gin.Context) {
+	order, err := a.shop.Find(c.Request.Context(), scope(c), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, order)
+}
+
+func (a *API) change(action string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		order, err := a.shop.Change(c.Request.Context(), scope(c), c.Param("id"), action)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, order)
+	}
+}

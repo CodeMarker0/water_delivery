@@ -1,0 +1,14 @@
+.address-page { padding-top: 24rpx; }
+.address-card { padding: 36rpx 32rpx; }
+.address-line { flex-wrap: wrap; }
+.area { font-weight: 600; font-size: 36rpx; overflow-wrap: anywhere; }
+.tag { color: #606775; font-size: 21rpx; line-height: 1.55; padding: 2rpx 11rpx; border-radius: 8rpx; background: #f2f3f6; margin-left: 14rpx; }
+.default { color: #086cd8; background: #eaf4ff; }
+.room { margin: 6rpx 0 14rpx; font-size: 29rpx; overflow-wrap: anywhere; }
+.person { font-size: 27rpx; overflow-wrap: anywhere; }
+.check { flex: none; width: 40rpx; height: 40rpx; border-radius: 50%; border: 3rpx solid #c6c9cf; margin-right: 26rpx; }
+.check.active { background: var(--blue); border-color: var(--blue); }
+.check image { width: 29rpx; height: 29rpx; }
+.edit { width: 88rpx; height: 88rpx; margin-right: -18rpx; }
+.edit image { width: 40rpx; height: 40rpx; }
+.add-icon { width: 38rpx; height: 38rpx; margin-right: 10rpx; }

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>清屿送水 · 水站接单</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <svg aria-hidden="true" width="28" height="32" viewBox="0 0 28 32">
+          <path d="M14 1C10 8 2 13 2 20a12 12 0 0 0 24 0C26 13 18 8 14 1Z" fill="#087af6"/>
+          <path d="M8 20c0 3 1.8 5 4.6 5.6" fill="none" stroke="white" stroke-linecap="round" stroke-width="2.3"/>
+        </svg>
+        清屿送水
+      </div>
+      <button id="logout" class="text" hidden>退出</button>
+    </header>
+    <section id="gate">
+      <h1>水站接单</h1>
+      <p class="muted">输入水站管理密钥，查看和处理配送订单。</p>
+      <form autocomplete="off">
+        <label for="credential">管理密钥</label>
+        <input id="credential" type="password" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="MERCHANT_TOKEN">
+        <button class="primary" type="submit">进入接单台</button>
+      </form>
+    </section>
+    <section id="desk" hidden>
+      <div class="row"><h1>配送订单</h1><button class="text" id="refresh">刷新</button></div>
+      <div class="bar">
+        <div class="segments" role="group" aria-label="订单筛选">
+          <button data-state="active" aria-pressed="true">进行中</button>
+          <button data-state="done" aria-pressed="false">已完成</button>
+          <button data-state="cancelled" aria-pressed="false">已取消</button>
+          <button data-state="all" aria-pressed="false">全部</button>
+        </div>
+        <span class="muted" id="stamp"></span>
+      </div>
+      <div id="orders"></div>
+      <div id="pages" hidden>
+        <button id="prev" class="text">上一页</button>
+        <span id="page"></span>
+        <button id="next" class="text">下一页</button>
+      </div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+  <template id="order">
+    <article>
+      <div class="row">
+        <strong class="state"></strong>
+        <span class="muted time"></span>
+      </div>
+      <div class="destination">
+        <div>
+          <h2 class="address"></h2>
+          <p class="customer"></p>
+        </div>
+        <div class="slot"></div>
+      </div>
+      <p class="note" hidden></p>
+      <ul></ul>
+      <p class="deposit muted" hidden></p>
+      <footer class="row">
+        <div>货到付款 <b class="total"></b></div>
+        <div class="actions"></div>
+      </footer>
+      <div class="number muted"></div>
+    </article>
+  </template>
+</body>
+</html>

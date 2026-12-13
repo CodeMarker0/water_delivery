@@ -1,0 +1,31 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title}}" />
+<view class="page-body address-page">
+  <view wx:if="{{!list.length}}" class="empty">
+    <view class="empty-title">还没有收货地址</view>
+    <view class="muted">添加地址后就可以下单了</view>
+  </view>
+  <view wx:for="{{list}}" wx:key="id" class="group address-card row" bindtap="select" data-id="{{item.id}}" hover-class="pressed" hover-stay-time="80">
+    <view wx:if="{{pick}}" class="check center {{item.active ? 'active' : ''}}">
+      <image wx:if="{{item.active}}" src="/assets/icons/correct.png" />
+    </view>
+    <view class="fill">
+      <view class="address-line row">
+        <text class="area">{{item.area}}</text>
+        <text class="tag" wx:if="{{item.tag}}">{{item.tag}}</text>
+        <text class="tag default" wx:if="{{item.isDefault}}">默认</text>
+      </view>
+      <view class="room">{{item.room}}</view>
+      <view class="person muted">{{item.name}}　{{item.masked}}</view>
+    </view>
+    <button class="center edit" catchtap="edit" data-id="{{item.id}}" hover-class="pressed" aria-label="编辑{{item.area}}">
+      <image src="/assets/icons/edit.png" />
+    </button>
+  </view>
+  <view class="footer-space"></view>
+</view>
+<view class="footer">
+  <button class="primary tap" bindtap="edit" hover-class="squish" hover-stay-time="70">
+    <image class="add-icon" src="/assets/icons/add.png" />新增收货地址
+  </button>
+</view>

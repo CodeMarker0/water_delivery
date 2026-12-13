@@ -1,0 +1,51 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<template is="section-header" data="{{nav,title:'我的'}}" />
+<view class="page-body">
+  <view class="identity row">
+    <view class="avatar center">{{initial}}</view>
+    <view class="fill">
+      <view class="profile-name">{{profile.name}}</view>
+      <view class="profile-phone muted">{{masked}}</view>
+    </view>
+  </view>
+  <view class="group">
+    <view class="cell" bindtap="orders" hover-class="pressed">
+      <image class="cell-icon" src="/assets/icons/receipt-black.png" />
+      <text class="cell-title">我的订单</text>
+      <text class="cell-value muted label">{{active ? active + ' 笔进行中' : ''}}</text>
+      <template is="chevron" />
+    </view>
+    <view class="cell" bindtap="addresses" hover-class="pressed">
+      <image class="cell-icon" src="/assets/icons/location.png" />
+      <text class="cell-title">收货地址</text>
+      <text class="cell-value muted label">{{count ? count + ' 个地址' : '去添加'}}</text>
+      <template is="chevron" />
+    </view>
+  </view>
+  <view class="group">
+    <view class="cell" wx:for="{{items}}" wx:key="id" bindtap="help" data-id="{{item.id}}" hover-class="pressed">
+      <image class="cell-icon" src="/assets/icons/{{item.icon}}.png" />
+      <text class="fill">{{item.title}}</text>
+      <template is="chevron" />
+    </view>
+  </view>
+  <view wx:if="{{canSwitch}}" class="group">
+    <view class="cell split">
+      <text>连接本机后端</text>
+      <switch checked="{{online}}" color="#087af6" disabled="{{switching}}" bindchange="toggleService" />
+    </view>
+  </view>
+  <view class="version">清屿送水{{online ? (canSwitch ? ' · 本机联调' : '') : ' · 离线体验版'}}</view>
+</view>
+
+<view class="sheet-root" wx:if="{{sheet}}">
+  <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop"></view>
+  <view class="sheet" style="{{sheetStyle}}">
+    <template is="sheet-head" data="{{title:info.title}}" />
+    <scroll-view scroll-y="{{true}}" class="help-content">
+      <view class="sheet-text help-text" wx:for="{{info.paragraphs}}" wx:key="*this">{{item}}</view>
+    </scroll-view>
+    <button class="primary sheet-action tap" bindtap="closeSheet" hover-class="squish" hover-stay-time="70">知道了</button>
+  </view>
+</view>

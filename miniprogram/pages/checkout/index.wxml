@@ -1,0 +1,111 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<import src="../../ui/bill.wxml" />
+<template is="header" data="{{nav,title:'确认订单'}}" />
+
+<view wx:if="{{loading || error}}" class="empty">
+  <view class="empty-title">{{error || '正在确认订单…'}}</view>
+  <button wx:if="{{error}}" class="secondary" bindtap="synchronize">重试</button>
+</view>
+<view wx:elif="{{!bill.count}}" class="empty">
+  <view class="empty-title">还没有选择商品</view>
+  <button class="secondary" bindtap="goHome">去选水</button>
+</view>
+<view wx:else class="checkout page-body">
+  <view class="group">
+    <view class="delivery-address row" hover-class="pressed" bindtap="chooseAddress">
+      <image class="address-icon" src="/assets/icons/location-blue.png" />
+      <view wx:if="{{address}}" class="fill">
+        <view class="address-title">{{address.area}} {{address.room}}</view>
+        <view class="address-person">{{address.name}}　{{address.masked}}</view>
+      </view>
+      <view wx:else class="fill address-title">添加收货地址</view>
+      <template is="chevron" />
+    </view>
+    <view class="cell divider-top" bindtap="chooseTime" hover-class="pressed">
+      <image class="cell-icon" src="/assets/icons/clock-blue.png" />
+      <text class="cell-title">配送时间</text>
+      <view class="cell-value blue">{{slot.display}}<text class="eta" wx:if="{{slot.hint}}">（{{slot.hint}}）</text></view>
+      <template is="chevron" />
+    </view>
+  </view>
+
+  <view class="group">
+    <view class="row order-line" wx:for="{{bill.lines}}" wx:key="id">
+      <view class="photo order-photo"><image src="{{item.image}}" mode="aspectFit" /></view>
+      <view class="fill">
+        <view class="order-name">{{item.name}}</view>
+        <view class="order-spec">{{item.spec}} · {{item.feature}}</view>
+        <view class="split order-bottom">
+          <view class="line-price">¥{{item.lineAmount}}</view>
+          <template is="counter" data="{{id:item.id,value:item.qty,min:1,max:limit,label:item.name}}" />
+        </view>
+      </view>
+    </view>
+    <view wx:if="{{bill.barrels}}" class="return-line split divider-top">
+      <view class="fill" bindtap="depositInfo" hover-class="pressed">
+        <view class="row">退回空桶<image src="/assets/icons/info.png" class="info-icon" /></view>
+        <view class="return-desc">每退 1 个，少付 ¥{{depositAmount}} 押金</view>
+      </view>
+      <template is="counter" data="{{id:'returns',value:bill.returns,always:true,min:0,max:bill.barrels,label:'退还空桶数量'}}" />
+    </view>
+    <template is="totals" data="{{bill}}" />
+  </view>
+
+  <view class="group">
+    <view class="cell" bindtap="editNote" hover-class="pressed">
+      <text class="cell-title">订单备注</text>
+      <text class="cell-value truncate {{note ? 'muted' : 'quiet'}}">{{note || '选填，给配送员留言'}}</text>
+      <template is="chevron" />
+    </view>
+    <view class="cell"><text class="cell-title">支付方式</text><text class="cell-value muted">货到付款</text></view>
+  </view>
+  <view wx:if="{{!online}}" class="demo-hint">体验版仅在本机记录订单，不会实际扣款或配送</view>
+  <view wx:else class="demo-hint">提交后由水站接单，商品送达时付款</view>
+  <view class="footer-space"></view>
+  <view class="footer split">
+    <view class="row footer-total">
+      <text class="total-title">合计</text>
+      <template is="money" data="{{amount:bill.total}}" />
+    </view>
+    <button class="primary tap submit" bindtap="submit" hover-class="squish" hover-stay-time="70">
+      {{!address ? '选择地址' : (sending ? '提交中' : '提交订单')}}
+    </button>
+  </view>
+</view>
+
+<view class="sheet-root" wx:if="{{sheet}}">
+  <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop"></view>
+  <view class="sheet" style="{{sheetStyle}}" wx:if="{{sheet === 'time'}}">
+    <template is="sheet-head" data="{{title:'选择配送时间'}}" />
+    <view class="day-tabs row">
+      <view wx:for="{{days}}" wx:key="date" class="day-tab fill {{day === index ? 'active-day' : ''}}" data-index="{{index}}" bindtap="changeDay">
+        <view>{{item.name}}</view>
+        <view class="day-date">{{item.date}}</view>
+      </view>
+    </view>
+    <scroll-view scroll-y="{{true}}" class="time-list" scroll-into-view="slot-day-{{day}}-0">
+      <view id="slot-day-{{day}}-{{index}}" class="cell time-slot {{item.id === slot.id ? 'blue' : ''}}" wx:for="{{days[day].slots}}" wx:key="id" bindtap="changeSlot" data-id="{{item.id}}" hover-class="pressed">
+        <view class="fill digit">{{item.label}}<text wx:if="{{item.hint}}">（{{item.hint}}）</text></view>
+        <image class="icon" src="/assets/icons/correct-blue.png" wx:if="{{item.id === slot.id}}" />
+      </view>
+    </scroll-view>
+  </view>
+  <view class="sheet" style="{{sheetStyle}}" wx:elif="{{sheet === 'deposit'}}">
+    <template is="sheet-head" data="{{title:'水桶押金'}}" />
+    <view class="sheet-text rule-text">18.9L 循环桶每个押金 {{depositAmount}} 元。送水时交回同款空桶，就不用为这一桶再付押金。</view>
+    <view class="sheet-text rule-text">本单购买 {{bill.barrels}} 桶，退回 {{bill.returns}} 个空桶，需付押金 ¥{{bill.deposit}}。不再订水时，可联系水站退桶退押金。</view>
+    <button class="primary sheet-action" bindtap="closeSheet">知道了</button>
+  </view>
+  <view class="sheet" style="{{sheetStyle}}" wx:elif="{{sheet === 'note'}}">
+    <template is="sheet-head" data="{{title:'订单备注'}}" />
+    <view class="note-input">
+      <textarea class="note-textarea" cursor-spacing="100" placeholder="填写门禁、放置位置等配送要求" value="{{draft}}" maxlength="80" bindinput="changeNote" />
+      <view class="note-count">{{draft.length}}/80</view>
+    </view>
+    <view class="note-options row">
+      <view wx:for="{{suggestions}}" wx:key="*this" class="note-choice" data-text="{{item}}" bindtap="useNote" hover-class="pressed">{{item}}</view>
+    </view>
+    <button class="primary sheet-action" bindtap="saveNote">完成</button>
+  </view>
+</view>

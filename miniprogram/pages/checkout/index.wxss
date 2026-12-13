@@ -1,0 +1,23 @@
+@import "../../ui/bill.wxss";
+.checkout { padding-top: 22rpx; padding-bottom: 16rpx; }
+.checkout .cell { min-height: 102rpx; }
+.eta { font-size: 26rpx; margin-right: -10rpx; }
+.return-line { min-height: 136rpx; }
+.info-icon { width: 30rpx; height: 30rpx; margin-left: 10rpx; }
+.return-desc { color: var(--gray); font-size: 24rpx; margin-top: 5rpx; }
+.footer-total { align-items: baseline; }
+.total-title { font-size: 29rpx; font-weight: 500; margin-right: 14rpx; }
+.footer-total .price { font-size: 48rpx; }
+.submit { min-width: 280rpx; }
+.day-tabs { padding: 7rpx; border-radius: 25rpx; background: #f1f2f5; margin: 20rpx 0 16rpx; }
+.day-tab { text-align: center; padding: 14rpx; border-radius: 20rpx; font-size: 28rpx; color: #6c717b; }
+.day-date { font-size: 23rpx; margin-top: 2rpx; }
+.active-day { font-weight: 600; background: #fff; color: var(--ink); box-shadow: 0 2rpx 8rpx rgba(0,0,0,.09); }
+.time-list { height: 43vh; }
+.time-slot { min-height: 100rpx; }
+.rule-text { margin: 16rpx 0 24rpx; }
+.note-input { background: var(--paper); padding: 24rpx; border-radius: 24rpx; margin-top: 16rpx; }
+.note-textarea { width: 100%; font-size: 29rpx; height: 160rpx; }
+.note-count { font-size: 23rpx; color: var(--gray); text-align: right; }
+.note-options { flex-wrap: wrap; padding-top: 16rpx; }
+.note-choice { background: var(--paper); padding: 14rpx 22rpx; font-size: 25rpx; border-radius: 40rpx; margin: 8rpx 12rpx 6rpx 0; }

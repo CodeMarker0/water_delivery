@@ -1,0 +1,91 @@
+<import src="./common.wxml" />
+<template name="products">
+  <view class="product-list">
+    <view wx:for="{{list}}" wx:key="id" class="product-row row" data-id="{{item.id}}" bindtap="inspect" hover-class="row-touch" hover-stay-time="70">
+      <view class="photo product-photo">
+        <image src="{{item.image}}" mode="aspectFit" />
+      </view>
+      <view class="fill product-info">
+        <view class="product-name">{{item.name}}</view>
+        <view class="product-spec">{{item.spec}}<text class="spec-gap">·</text>{{item.feature}}</view>
+        <view class="product-bottom split">
+          <template is="money" data="{{amount:item.amount}}" />
+          <template is="counter" data="{{id:item.id,value:cart[item.id],min:0,max:limit,label:item.name}}" />
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<template name="basket">
+  <view class="basket-wrap {{hasTab ? '' : 'with-safe'}}" wx:if="{{bag.count}}">
+    <view class="basket-dock split">
+      <view class="row fill basket-open" bindtap="openBag" hover-class="pressed">
+        <view class="bag-icon center">
+          <image src="/assets/icons/bag.png" />
+          <view class="bag-count center">{{bag.count}}</view>
+        </view>
+        <view class="fill">
+          <view class="row">
+            <template is="money" data="{{amount:bag.subtotal}}" />
+            <image class="bag-up" src="/assets/icons/up.png" />
+          </view>
+          <view class="bag-hint" wx:if="{{bag.barrels}}">桶押金另计</view>
+        </view>
+      </view>
+      <button class="primary tap" hover-class="squish" hover-stay-time="70" bindtap="checkout">去结算</button>
+    </view>
+  </view>
+
+  <view wx:if="{{sheet}}" class="sheet-root">
+    <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop"></view>
+    <view class="sheet" style="{{sheetStyle}}" wx:if="{{sheet === 'product'}}">
+      <template is="sheet-head" data="{{title:'商品详情'}}" />
+      <scroll-view class="product-scroll" scroll-y="{{true}}">
+        <image class="product-big" src="{{selected.image}}" mode="aspectFit" />
+        <view class="split">
+          <view class="fill product-focus-name">{{selected.name}}</view>
+          <template is="money" data="{{amount:selected.amount}}" />
+        </view>
+        <view class="product-spec">{{selected.spec}}<text class="spec-gap">·</text>{{selected.feature}}</view>
+        <view class="sheet-text product-description">{{selected.description}}</view>
+      </scroll-view>
+      <view class="split quantity-line divider-top">
+        <text class="strong">购买数量</text>
+        <template is="counter" data="{{id:selected.id,value:quantity,min:1,max:limit,label:selected.name}}" />
+      </view>
+      <view class="row sheet-action">
+        <button class="secondary fill tap" bindtap="addSelected" hover-class="squish" hover-stay-time="70">加入购物袋</button>
+        <button class="primary fill tap" bindtap="buyNow" data-id="{{selected.id}}" hover-class="squish" hover-stay-time="70">立即购买</button>
+      </view>
+    </view>
+
+    <view class="sheet" style="{{sheetStyle}}" wx:elif="{{sheet === 'bag'}}">
+      <template is="sheet-head" data="{{title:'购物袋'}}" />
+      <view class="split bag-clear-row label muted">
+        <text>共 {{bag.count}} 件</text>
+        <view class="row clear-bag" bindtap="clearBag" hover-class="pressed">
+          <image src="/assets/icons/bin.png" />清空
+        </view>
+      </view>
+      <scroll-view scroll-y="{{true}}" class="bag-scroll">
+        <view wx:for="{{bag.lines}}" wx:key="id" class="row bag-line">
+          <view class="photo bag-thumb"><image src="{{item.image}}" mode="aspectFit" /></view>
+          <view class="fill">
+            <view class="strong bag-name">{{item.name}}</view>
+            <view class="muted bag-spec">{{item.spec}}</view>
+            <text class="strong">¥{{item.amount}}</text>
+          </view>
+          <template is="counter" data="{{id:item.id,value:item.qty,min:0,max:limit,label:item.name}}" />
+        </view>
+      </scroll-view>
+      <view class="split sheet-action">
+        <view>
+          <template is="money" data="{{amount:bag.subtotal}}" />
+          <view wx:if="{{bag.barrels}}" class="bag-hint">桶押金另计</view>
+        </view>
+        <button class="primary bag-go tap" bindtap="checkout" hover-class="squish" hover-stay-time="70">去结算</button>
+      </view>
+    </view>
+  </view>
+</template>

@@ -1,0 +1,40 @@
+@import "../../ui/shop.wxss";
+page { background: #fff; }
+.home-bar { position: fixed; z-index: 20; left: 0; right: 0; top: 0; transition: background .2s; }
+.home-bar.solid { background: rgba(255,255,255,.94); -webkit-backdrop-filter: saturate(150%) blur(20px); backdrop-filter: saturate(150%) blur(20px); }
+.destination { height: 100%; margin-left: 37rpx; font-size: 33rpx; font-weight: 600; letter-spacing: -.5rpx; color: #101c2b; }
+.home-pin { width: 39rpx; height: 39rpx; margin-right: 9rpx; }
+.home-down { width: 29rpx; height: 29rpx; margin-left: 9rpx; }
+.arrival-hint {
+  flex: none; margin-left: 22rpx; padding-left: 22rpx;
+  font-size: 24rpx; font-weight: 450; line-height: 26rpx; letter-spacing: 0;
+  color: #33485f; border-left: 1px solid rgba(26,49,73,.24);
+}
+.showcase { position: relative; background: #deeffd; }
+.covers { width: 100%; height: 100%; }
+.scene, .scene-image { width: 100%; height: 750rpx; position: absolute; top: 0; left: 0; }
+.scene-image.extend { transform: translateY(-100%) scaleY(-1); }
+.cover-copy { position: absolute; left: 48rpx; top: 239rpx; color: #0c2237; }
+.cover-title { font-size: 68rpx; font-weight: 700; line-height: 1.22; letter-spacing: -1.9rpx; }
+.cover-sub { margin-top: 13rpx; font-size: 29rpx; font-weight: 400; color: #344c63; letter-spacing: .2rpx; }
+.order-now {
+  height: 78rpx; min-height: 40px; padding: 0 30rpx; margin-top: 44rpx; display: inline-flex;
+  background: #0579f8; color: #fff; border-radius: 100rpx;
+  font-size: 27rpx; font-weight: 550;
+}
+.order-now-price { font-size: 31rpx; font-weight: 600; display: flex; align-items: center; }
+.order-now-price::after { content: ''; width: 1px; height: 24rpx; background: rgba(255,255,255,.5); margin: 0 19rpx; }
+.slide-dots { position: absolute; left: 48rpx; bottom: 100rpx; }
+.dot-hit { padding: 20rpx 5rpx; }
+.dot { width: 11rpx; height: 11rpx; border-radius: 10rpx; background: rgba(255,255,255,.58); box-shadow: 0 1rpx 4rpx rgba(0,40,80,.14); transition: width .2s ease; }
+.dot.current { width: 32rpx; background: white; }
+.catalog { position: relative; margin-top: -62rpx; padding: 0 0 40rpx; border-radius: 46rpx 46rpx 0 0; background: #fff; }
+.catalog.has-bag { padding-bottom: 170rpx; }
+.filters { position: sticky; z-index: 9; height: 116rpx; padding: 10rpx 24rpx 0 40rpx; border-radius: 46rpx 46rpx 0 0; background: #fff; }
+.filters.sticky { border-radius: 0; }
+.tabs { justify-content: space-between; margin-right: 56rpx; }
+.filter { position: relative; height: 104rpx; font-size: 30rpx; color: #777b84; font-weight: 500; }
+.filter.chosen { font-size: 36rpx; color: #12151b; font-weight: 650; }
+.filter.chosen::after { content: ''; position: absolute; height: 6rpx; width: 40rpx; bottom: 6rpx; background: var(--blue); border-radius: 8rpx; }
+.find { width: 80rpx; height: 88rpx; }
+.find image { width: 43rpx; height: 43rpx; }

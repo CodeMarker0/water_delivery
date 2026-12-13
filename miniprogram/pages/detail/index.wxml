@@ -1,0 +1,88 @@
+<import src="../../ui/common.wxml" />
+<import src="../../ui/bill.wxml" />
+<template is="header" data="{{nav,title:'订单详情'}}" />
+<view wx:if="{{error}}" class="empty">
+  <view class="empty-title">{{error}}</view>
+  <button class="secondary" bindtap="refresh">重新加载</button>
+</view>
+<view wx:elif="{{!order}}" class="empty">
+  <view class="empty-title">找不到这笔订单</view>
+  <button class="secondary" bindtap="orders">我的订单</button>
+</view>
+<view wx:else class="page-body detail-page">
+  <view class="progress group">
+    <view class="progress-image">
+      <image src="/assets/covers/delivery.jpg" mode="aspectFill" class="{{!stage.step ? 'grey' : ''}}" />
+      <view class="progress-copy">
+        <view class="status-title">{{stage.heading}}</view>
+        <view class="status-desc">{{stage.caption}}</view>
+      </view>
+    </view>
+    <view wx:if="{{stage.step}}" class="steps row">
+      <view class="step fill {{stage.step > index ? 'reached' : ''}} {{stage.step === index + 1 ? 'current' : ''}}" wx:for="{{steps}}" wx:key="*this">
+        <view class="point center">
+          <image wx:if="{{stage.step > index + 1 || stage.step === 3}}" src="/assets/icons/correct.png" />
+          <view wx:elif="{{stage.step === index + 1}}" class="point-core"></view>
+        </view>
+        <view class="point-name">{{item}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="group detail-address">
+    <view class="cell" wx:if="{{order.status !== 'cancelled'}}">
+      <image class="cell-icon" src="/assets/icons/clock-blue.png" />
+      <view class="fill">
+        <text>{{order.active ? '预计' : '送达时间'}}</text>
+        <text class="arrival strong">{{order.active ? order.delivery : order.completed}}</text>
+      </view>
+    </view>
+    <view class="row delivery-address {{order.status !== 'cancelled' ? 'divider-top' : ''}}">
+      <image class="address-icon" src="/assets/icons/location-blue.png" />
+      <view class="fill">
+        <view class="address-title">{{order.address.area}} {{order.address.room}}</view>
+        <view class="address-person">{{order.address.name}}　{{order.masked}}</view>
+      </view>
+    </view>
+    <view class="row order-note divider-top" wx:if="{{order.note}}">
+      <text class="note-title muted">备注</text><text class="fill">{{order.note}}</text>
+    </view>
+  </view>
+
+  <view class="group">
+    <view wx:for="{{order.bill.lines}}" wx:key="id" class="order-line row">
+      <view class="photo order-photo"><image src="{{item.image}}" mode="aspectFit" /></view>
+      <view class="fill">
+        <view class="order-name">{{item.name}}</view>
+        <view class="order-spec">{{item.spec}} · {{item.feature}}</view>
+        <view class="order-spec">× {{item.qty}}</view>
+      </view>
+      <text class="line-price">¥{{item.lineAmount}}</text>
+    </view>
+    <view wx:if="{{order.bill.barrels}}" class="split return-summary divider-top"><text>退回空桶</text><text>{{order.bill.returns}} 个</text></view>
+    <template is="totals" data="{{bill:order.bill}}" />
+    <view class="split divider-top bill-net">
+      <text class="label muted">{{order.status === 'cancelled' ? '订单已取消' : '货到付款'}}</text>
+      <view>合计 <text class="strong amount">¥{{order.bill.total}}</text></view>
+    </view>
+  </view>
+  <view class="group order-meta">
+    <view class="cell">
+      <text class="muted cell-title">订单编号</text>
+      <view class="row cell-value copy" bindtap="copy" hover-class="pressed">{{order.id}}<image src="/assets/icons/copy.png" /></view>
+    </view>
+    <view class="cell split"><text class="muted">下单时间</text>{{order.time}}</view>
+  </view>
+  <view class="demo-hint" wx:if="{{!order.online}}">体验版订单，配送进度由本机模拟</view>
+  <view class="footer-space"></view>
+
+  <view class="footer row">
+    <button wx:if="{{order.active && (!order.online || order.status !== 'delivering')}}" class="secondary fill cancel-order" bindtap="cancel" hover-class="pressed">取消订单</button>
+    <button wx:elif="{{fresh}}" class="secondary fill" bindtap="orders" hover-class="pressed">我的订单</button>
+    <button wx:else class="secondary fill" bindtap="home" hover-class="pressed">返回首页</button>
+    <button wx:if="{{order.status === 'delivering'}}" class="primary fill tap" bindtap="receive" hover-class="squish" hover-stay-time="70">确认收货</button>
+    <button wx:elif="{{order.active && fresh}}" class="primary fill tap" bindtap="orders" hover-class="squish" hover-stay-time="70">我的订单</button>
+    <button wx:elif="{{order.active}}" class="primary fill tap" bindtap="home" hover-class="squish" hover-stay-time="70">返回首页</button>
+    <button wx:else class="primary fill tap" bindtap="again" data-id="{{order.id}}" hover-class="squish" hover-stay-time="70">再来一单</button>
+  </view>
+</view>

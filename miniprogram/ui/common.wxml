@@ -1,0 +1,50 @@
+<template name="header">
+  <view class="ios-bar {{white ? 'white' : ''}}" style="padding-top:{{nav.status}}px">
+    <view class="row bar-content" style="height:{{nav.bar}}px">
+      <button wx:if="{{!root}}" class="bar-back center" bindtap="back" aria-label="返回" hover-class="pressed" hover-stay-time="70">
+        <image src="/assets/icons/back.png" />
+      </button>
+      <view class="bar-title">{{title}}</view>
+    </view>
+  </view>
+  <view style="height:{{nav.total}}px" />
+</template>
+
+<template name="counter">
+  <view class="qty">
+    <button wx:if="{{value > 0 || always}}" class="qty-hit center tap {{value <= min ? 'disabled' : ''}}" data-id="{{id}}" data-delta="-1" catchtap="adjust" hover-class="squish" hover-stay-time="70" aria-label="减少{{label}}">
+      <view class="qty-btn minus center"><image src="/assets/icons/minus.png" /></view>
+    </button>
+    <view wx:if="{{value > 0 || always}}" class="qty-value">{{value || 0}}</view>
+    <button class="qty-hit center tap {{value >= max ? 'disabled' : ''}}" data-id="{{id}}" data-delta="1" catchtap="adjust" hover-class="squish" hover-stay-time="70" aria-label="增加{{label}}">
+      <view class="qty-btn center"><image src="/assets/icons/add.png" /></view>
+    </button>
+  </view>
+</template>
+
+<template name="sheet-head">
+  <view class="sheet-handle" bindtouchstart="startDrag" catchtouchmove="moveDrag" bindtouchend="endDrag" bindtouchcancel="cancelDrag">
+    <view class="grip"></view>
+    <view class="sheet-heading split">
+      <view>{{title}}</view>
+      <button class="center close-hit" hover-class="pressed" aria-label="关闭" bindtap="dismiss">
+        <view class="center close-btn"><image src="/assets/icons/close.png" /></view>
+      </button>
+    </view>
+  </view>
+</template>
+
+<template name="chevron">
+  <image class="chevron" src="/assets/icons/chevron.png" />
+</template>
+
+<template name="money">
+  <view class="price"><text class="currency">¥</text>{{amount}}</view>
+</template>
+
+<template name="section-header">
+  <view class="ios-bar" style="padding-top:{{nav.status}}px">
+    <view class="row section-title" style="height:{{nav.bar}}px">{{title}}</view>
+  </view>
+  <view style="height:{{nav.total}}px"></view>
+</template>

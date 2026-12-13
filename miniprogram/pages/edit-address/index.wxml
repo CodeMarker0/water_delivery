@@ -1,0 +1,40 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title}}" />
+<view class="page-body edit-page">
+  <view class="group">
+    <view class="cell">
+      <text class="field-label">收货人</text>
+      <input class="fill" placeholder="姓名" maxlength="15" value="{{form.name}}" data-field="name" bindinput="field" />
+    </view>
+    <view class="cell">
+      <text class="field-label">手机号码</text>
+      <input class="fill" placeholder="11 位手机号码" type="number" maxlength="11" value="{{form.phone}}" data-field="phone" bindinput="field" />
+    </view>
+  </view>
+  <view class="group">
+    <view class="cell">
+      <text class="field-label">所在地址</text>
+      <input class="fill" placeholder="街道、小区或大厦名称" maxlength="40" value="{{form.area}}" data-field="area" bindinput="field" />
+    </view>
+    <view class="cell">
+      <text class="field-label">详细地址</text>
+      <input class="fill" placeholder="楼栋、单元、门牌号" maxlength="60" value="{{form.room}}" data-field="room" bindinput="field" />
+    </view>
+    <view class="cell">
+      <text class="field-label">地址标签</text>
+      <view class="tags row">
+        <view wx:for="{{tags}}" wx:key="*this" class="tag center {{form.tag === item ? 'active' : ''}}" data-tag="{{item}}" bindtap="tag" hover-class="pressed">{{item}}</view>
+      </view>
+    </view>
+  </view>
+  <view class="group">
+    <view class="cell split">
+      <text>设为默认地址</text>
+      <switch checked="{{isDefault}}" color="#087af6" disabled="{{only}}" bindchange="toggle" />
+    </view>
+  </view>
+  <view class="address-notice muted">{{online ? '地址将保存到送水服务，用于订单配送。' : '演示地址只保存在本机，请使用虚构信息体验。'}}</view>
+  <button wx:if="{{editing}}" class="danger" hover-class="pressed" bindtap="remove">删除地址</button>
+  <view class="footer-space"></view>
+</view>
+<view class="footer"><button class="primary tap" hover-class="squish" hover-stay-time="70" bindtap="save">{{saving ? '处理中…' : '保存地址'}}</button></view>

@@ -1,0 +1,18 @@
+{
+  "description": "清屿送水 · 微信小程序前端体验版",
+  "projectname": "qingyu-water",
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "enhance": true,
+    "urlCheck": true,
+    "compileHotReLoad": true
+  },
+  "condition": {}
+}

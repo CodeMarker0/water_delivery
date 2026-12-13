@@ -1,0 +1,21 @@
+.totals { border-top: 1rpx solid var(--line); padding: 16rpx 0; font-size: 28rpx; }
+.total-row { min-height: 56rpx; }
+.total-row > text:first-child { color: #626670; }
+.deposit-count { font-size: 25rpx; color: var(--gray); }
+.delivery-address { padding: 32rpx 0; }
+.address-icon { width: 43rpx; height: 43rpx; margin-right: 18rpx; align-self: flex-start; margin-top: 4rpx; }
+.address-title { font-size: 35rpx; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.address-person { font-size: 27rpx; margin-top: 8rpx; color: var(--gray); }
+.order-line { padding: 26rpx 0; }
+.order-line + .order-line { border-top: 1rpx solid var(--line); }
+.order-photo { width: 138rpx; height: 138rpx; margin-right: 22rpx; }
+.order-name { font-size: 29rpx; font-weight: 600; line-height: 1.4; }
+.order-spec { color: var(--gray); font-size: 25rpx; margin-top: 5rpx; }
+.order-bottom { margin-top: 12rpx; }
+.line-price { font-size: 32rpx; font-weight: 600; }
+.order-line .qty { height: 58rpx; }
+.order-line .qty-btn { height: 49rpx; width: 49rpx; }
+.order-line .qty-btn image { height: 31rpx; width: 31rpx; }
+.order-line .qty-value { font-size: 29rpx; min-width: 32rpx; }
+.order-line .qty-hit { height: 78rpx; width: 76rpx; }
+.demo-hint { font-size: 24rpx; color: var(--gray); line-height: 1.6; padding: 0 10rpx; text-align: center; }
