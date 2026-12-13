@@ -37,7 +37,8 @@ Page({
   async synchronize() {
     this.setData({ loading: true, error: '' })
     try {
-      const [days] = await Promise.all([remote.loadCatalog(), remote.addresses()])
+      const days = await remote.loadCatalog()
+      await remote.addresses()
       const slot = findSlot(days, this.data.slot.id) || days[0].slots[0]
       const { items, bill } = this.data
       const updated = summarize(items, bill.returns)

@@ -7,6 +7,7 @@ const catalog = require('../../lib/catalog')
 const { pad } = require('../../lib/time')
 const { depositAmount } = require('../../lib/catalog')
 const { openHour, closeHour, prepMinutes, acceptDelay } = require('../../lib/rules')
+const sources = { demo: '离线体验', local: '本机联调', production: '线上水站' }
 
 const help = {
   delivery: {
@@ -47,34 +48,43 @@ Page({
   ...sheet,
   noop: ui.noop,
   onLoad() { this.setData({ nav: ui.metrics(), canSwitch: api.canSwitch() }) },
-  onShow() {
+  async onShow() {
     this.showProfile()
     if (remote.enabled()) {
-      Promise.all([remote.addresses(), remote.orders()])
-        .then(() => this.showProfile()).catch(error => ui.toast(error.message))
+      try {
+        if (await remote.canOrder()) await Promise.all([remote.addresses(), remote.orders()])
+        this.showProfile()
+      } catch (error) { ui.toast(error.message) }
     }
   },
   showProfile() {
     const { orders, addresses } = store.read()
     const online = remote.enabled()
+    const catalogOnly = remote.catalogOnly()
     const account = online ? store.currentAddress() : store.profile
-    const name = account ? account.name : '我的账户'
+    const name = catalogOnly ? '清屿送水' : (account ? account.name : '我的账户')
     this.setData({
-      online, profile: { name }, initial: name.charAt(0),
-      masked: account ? store.mask(account.phone) : '请添加收货地址',
+      online, catalogOnly, source: sources[api.mode()], profile: { name }, initial: name.charAt(0),
+      masked: catalogOnly ? '暂未开放下单' : (account ? store.mask(account.phone) : '请添加收货地址'),
       count: addresses.length, active: orders.filter(item => store.present(item).active).length
     })
   },
-  async toggleService(event) {
-    if (this.data.switching) return
-    const enable = event.detail.value
-    this.setData({ switching: true, online: enable })
+  chooseService() {
+    if (this.data.switching || !api.canSwitch()) return
+    const keys = Object.keys(sources)
+    wx.showActionSheet({
+      itemList: keys.map(key => sources[key]),
+      success: ({ tapIndex }) => this.changeService(keys[tapIndex])
+    })
+  },
+  async changeService(next) {
+    if (!next || next === api.mode() || this.data.switching) return
+    this.setData({ switching: true })
     try {
-      await api.switchLocal(enable)
+      await api.switchMode(next)
       catalog.resetProducts()
       wx.reLaunch({ url: '/pages/home/index' })
     } catch (error) {
-      this.setData({ online: remote.enabled() })
       ui.toast(error.message)
     } finally {
       this.setData({ switching: false })
@@ -86,7 +96,8 @@ Page({
     if (event.currentTarget.dataset.id === 'about' && this.data.online) {
       return this.showSheet('help', { info: {
         title: '关于清屿送水',
-        paragraphs: ['地址和订单由水站服务保存，购物袋保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
+        paragraphs: this.data.catalogOnly ? ['目前可浏览商品，暂未开放下单。'] :
+          ['地址和订单由水站服务保存，购物袋保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
       } })
     }
     this.showSheet('help', { info: help[event.currentTarget.dataset.id] })

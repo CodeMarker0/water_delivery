@@ -123,9 +123,12 @@ def deploy(revision, files):
     # Only prune releases installed by this script. Image URLs outlive binaries.
     versions = sorted((p for p in releases.iterdir()
                        if re.fullmatch(r"[0-9a-f]{40}-[0-9]+", p.name) and not p.is_symlink()),
-                      key=lambda p: p.stat().st_mtime_ns, reverse=True)
-    for old in versions[5:]:
-        if old not in (previous, release):
+                      key=lambda p: int(p.name[41:]), reverse=True)
+    keep = {p for p in (previous, release) if p is not None}
+    for old in versions:
+        if len(keep) < 5:
+            keep.add(old)
+        elif old not in keep:
             shutil.rmtree(old)
     print(f"Active {revision}, assets {version}")
 

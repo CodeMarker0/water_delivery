@@ -6,6 +6,11 @@ node_modules/
 *.log
 .env
 .env.*
+*.env
+*.dpapi
+/deploy/*.zip
+/deploy/oracle/*.zip
+/deploy/oracle/actions.pub
 !.env.example
 *.local
 *.test

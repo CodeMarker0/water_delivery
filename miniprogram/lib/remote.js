@@ -5,23 +5,45 @@ const { serverDays, serverDelivery } = require('./time')
 
 const enabled = () => !!api.origin()
 let catalogRequest
+let catalogHost
+let orderingEnabled
 let listVersion = 0
+
+const catalogOnly = () => enabled() && catalogHost === api.origin() && orderingEnabled === false
+
+async function canOrder() {
+  if (api.mode() === 'production' && catalogHost !== api.origin()) await loadCatalog()
+  return !catalogOnly()
+}
 
 // Sessions and demo data never share a store. Ignore responses from a previous mode.
 async function fetchData(path, options) {
   const host = api.origin()
+  if (path !== '/catalog' && !(await canOrder())) throw new Error('暂未开放下单')
+  if (api.origin() !== host) throw new Error('数据源已切换')
   const response = await api.request(path, options)
   if (api.origin() !== host) throw new Error('数据源已切换')
   return response
 }
 
 function loadCatalog() {
-  if (catalogRequest) return catalogRequest
-  catalogRequest = fetchData('/catalog', { publicAccess: true }).then(data => {
-    catalog.applyProducts(data.products, data.rules)
-    return serverDays(data)
-  }).finally(() => { catalogRequest = null })
-  return catalogRequest
+  const host = api.origin()
+  if (catalogRequest && catalogRequest.host === host) return catalogRequest.promise
+  const promise = fetchData('/catalog', { publicAccess: true }).then(data => {
+    if (host !== api.origin()) throw new Error('数据源已切换')
+    const days = serverDays(data)
+    const version = data.assetVersion
+    const base = /^https:\/\//.test(host) && /^[a-f0-9]{32}$/.test(version)
+      ? host + '/assets/' + version : ''
+    catalog.applyProducts(data.products, data.rules, base)
+    catalogHost = host
+    orderingEnabled = data.orderingEnabled !== false
+    return days
+  }).finally(() => {
+    if (catalogRequest && catalogRequest.promise === promise) catalogRequest = null
+  })
+  catalogRequest = { host, promise }
+  return promise
 }
 
 async function addresses() {
@@ -120,4 +142,4 @@ async function submit(page) {
   return order
 }
 
-module.exports = { enabled, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }
+module.exports = { enabled, catalogOnly, canOrder, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }

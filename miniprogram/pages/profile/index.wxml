@@ -9,7 +9,7 @@
       <view class="profile-phone muted">{{masked}}</view>
     </view>
   </view>
-  <view class="group">
+  <view class="group" wx:if="{{!catalogOnly}}">
     <view class="cell" bindtap="orders" hover-class="pressed">
       <image class="cell-icon" src="/assets/icons/receipt-black.png" />
       <text class="cell-title">我的订单</text>
@@ -31,12 +31,13 @@
     </view>
   </view>
   <view wx:if="{{canSwitch}}" class="group">
-    <view class="cell split">
-      <text>连接本机后端</text>
-      <switch checked="{{online}}" color="#087af6" disabled="{{switching}}" bindchange="toggleService" />
+    <view class="cell" bindtap="chooseService" hover-class="pressed">
+      <text class="cell-title">调试数据源</text>
+      <text class="cell-value muted label">{{switching ? '正在连接…' : source}}</text>
+      <template is="chevron" />
     </view>
   </view>
-  <view class="version">清屿送水{{online ? (canSwitch ? ' · 本机联调' : '') : ' · 离线体验版'}}</view>
+  <view class="version">清屿送水{{canSwitch ? ' · ' + source : (online ? '' : ' · 离线体验版')}}</view>
 </view>
 
 <view class="sheet-root" wx:if="{{sheet}}">

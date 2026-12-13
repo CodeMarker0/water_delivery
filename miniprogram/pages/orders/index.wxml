@@ -6,7 +6,11 @@
   </view>
 </view>
 <view class="page-body order-page">
-  <view class="empty" wx:if="{{error}}">
+  <view class="empty" wx:if="{{catalogOnly}}">
+    <view class="empty-title">暂未开放下单</view>
+    <button class="secondary" bindtap="shop">浏览商品</button>
+  </view>
+  <view class="empty" wx:elif="{{error}}">
     <view class="empty-title">{{error}}</view>
     <button class="secondary" bindtap="retry">重新加载</button>
   </view>

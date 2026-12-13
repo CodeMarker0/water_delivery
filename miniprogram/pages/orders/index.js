@@ -29,6 +29,9 @@ Page({
       this.fetching = true
       this.setData({ fetching: true })
       try {
+        const catalogOnly = !(await remote.canOrder())
+        this.setData({ catalogOnly })
+        if (catalogOnly) return this.setData({ list: [], hasMore: false, error: '' })
         await remote.orders(more ? store.read().orders.length : 0)
         this.setData({ error: '' })
       } catch (error) {

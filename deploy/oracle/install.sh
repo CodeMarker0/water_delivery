@@ -24,7 +24,7 @@ openssl x509 -in /etc/nginx/ssl/cloudflare.crt -noout -checkend 0 >/dev/null || 
 nginx -t
 visudo -cqf water-publish.sudoers
 ssh-keygen -l -f actions.pub >/dev/null
-pub=$(cat actions.pub)
+pub=$(tr -d '\r' < actions.pub)
 [[ $pub =~ ^ssh-ed25519\ [a-zA-Z0-9+/=]+\ water-delivery-actions$ ]] || fail "invalid release key"
 [[ $(redis-cli -h 127.0.0.1 -n 5 ping) == PONG ]] || fail "Redis DB 5 unavailable"
 psql_admin() { (cd / && runuser -u postgres -- psql -XqAt -p 5432 -d postgres -v ON_ERROR_STOP=1 "$@"); }

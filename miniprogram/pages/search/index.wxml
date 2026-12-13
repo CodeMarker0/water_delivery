@@ -19,6 +19,6 @@
   <view class="empty-title">没有找到相关商品</view>
   <view class="muted">换个品牌或容量试试</view>
 </view>
-<template wx:else is="products" data="{{list,cart,limit}}" />
+<template wx:else is="products" data="{{list,cart,limit,catalogOnly}}" />
 <view wx:if="{{bag.count}}" class="footer-space"></view>
-<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit}}" />
+<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit,catalogOnly}}" />

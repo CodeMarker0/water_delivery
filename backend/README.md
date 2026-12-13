@@ -47,7 +47,7 @@ go build -o water ./backend
 | `REDIS_HOST`、`REDIS_PORT` | 对应 `redis.host`、`redis.port` |
 | `LOG_LEVEL`、`LOG_PATH` | 服务日志级别和目录。默认写入标准错误，设置目录后额外写入该目录的 `water.log` |
 | `MERCHANT_TOKEN` | 商家管理凭证，建议生成 32 个随机字节并用十六进制表示 |
-| `AUTH_MODE` | `dev` 仅接受回环地址监听，`wechat` 需要正式微信凭证 |
+| `AUTH_MODE` | `dev` 仅接受回环地址监听，`wechat` 需要正式微信凭证，`catalog` 只开放商品与受保护的商家接口 |
 | `WECHAT_APP_ID`、`WECHAT_APP_SECRET` | 微信登录配置，仅供服务端读取 |
 | `AUTO_MIGRATE` | 开发环境启用 GORM AutoMigrate，正式运行建议使用经过审查的版本化迁移 |
 | `SEED_CATALOG` | 按商品编号补齐 6 条初始数据，保留已有价格和上下架设置 |
@@ -75,10 +75,11 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 ## 顾客与水站
 
-- 小程序的「我的 → 连接本机后端」只在微信开发者工具中显示。开发身份由服务端签发随机设备凭证，清空小程序储存会失去该开发身份。演示地址和模拟订单不会上传。
+- 小程序的「我的 → 调试数据源」只在微信开发者工具中显示。选择「本机联调」后由服务端签发随机设备凭证，清空小程序储存会失去该开发身份。演示地址和模拟订单不会上传。
 - [水站接单台](http://127.0.0.1:8090/merchant/) 使用 `MERCHANT_TOKEN`，管理凭证只保存在打开的页面内存，刷新后需要重新输入。不要放进小程序、URL 或源码。接单台每 10 秒刷新一次，小程序对进行中的订单定期刷新。
-- 开发模式仅供本机联调。正式接入时，用自己的 AppID 导入项目，配置小程序合法请求域名，将 [api.js](../miniprogram/lib/api.js) 中的 `productionOrigin` 设为已部署的 HTTPS 服务源地址。服务端设为 `AUTH_MODE=wechat`，配置相同的 AppID 和 AppSecret。服务端使用登录码换取身份后签发自己的会话，客户端拿不到 AppSecret 和微信会话密钥。
-- 业务采用货到付款。水站密钥适合本机联调，正式多员工使用前还需要独立员工账号、权限、审计、访问限速、凭证管理及隐私保护。正式微信登录未使用真实商户凭证测试。暂无在线支付、退款、库存扣减、配送范围校验或真实物流通知。
+- 开发模式仅供本机联调。正式接入时，用自己的 AppID 导入项目，将 [api.js](../miniprogram/lib/api.js) 中的 `productionOrigin` 配为小程序的 request 和 downloadFile 合法域名。服务端设为 `AUTH_MODE=wechat`，配置相同的 AppID 和对应 AppSecret。服务端使用登录码换取身份后签发自己的会话，客户端拿不到 AppSecret 和微信会话密钥。
+- [Oracle 部署](../deploy/README.md)使用独立配置。在 `catalog` 模式下，商品接口的 `orderingEnabled` 为 false，登录、顾客地址和订单接口统一返回 503 和 `ordering_disabled`。商家接口继续校验管理凭证。
+- 业务采用货到付款。正式多员工使用前还需要独立员工账号、权限、审计、访问限速、凭证管理及隐私保护。暂无在线支付、退款、库存扣减、配送范围校验或真实物流通知。
 
 ## API 速查
 

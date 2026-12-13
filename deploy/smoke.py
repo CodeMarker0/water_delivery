@@ -12,8 +12,13 @@ ORIGIN = "https://water.byterunning.cn"
 
 
 def get(path, status=200):
+    request = urllib.request.Request(ORIGIN + path, headers={
+        "User-Agent": "WaterDelivery-ReleaseCheck/1.0 (+https://github.com/CodeMarker0/water_delivery)",
+        "Accept": "image/jpeg" if path.startswith("/assets/") else
+                  "text/html" if path.startswith("/merchant/") else "application/json",
+    })
     try:
-        response = urllib.request.urlopen(ORIGIN + path, timeout=10)
+        response = urllib.request.urlopen(request, timeout=10)
     except urllib.error.HTTPError as e:
         response = e
     with response:

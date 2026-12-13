@@ -3,14 +3,14 @@
   <view class="product-list">
     <view wx:for="{{list}}" wx:key="id" class="product-row row" data-id="{{item.id}}" bindtap="inspect" hover-class="row-touch" hover-stay-time="70">
       <view class="photo product-photo">
-        <image src="{{item.image}}" mode="aspectFit" />
+        <image src="{{item.image}}" mode="aspectFit" data-id="{{item.id}}" binderror="imageError" />
       </view>
       <view class="fill product-info">
         <view class="product-name">{{item.name}}</view>
         <view class="product-spec">{{item.spec}}<text class="spec-gap">·</text>{{item.feature}}</view>
         <view class="product-bottom split">
           <template is="money" data="{{amount:item.amount}}" />
-          <template is="counter" data="{{id:item.id,value:cart[item.id],min:0,max:limit,label:item.name}}" />
+          <template wx:if="{{!catalogOnly}}" is="counter" data="{{id:item.id,value:cart[item.id],min:0,max:limit,label:item.name}}" />
         </view>
       </view>
     </view>
@@ -42,7 +42,7 @@
     <view class="sheet" style="{{sheetStyle}}" wx:if="{{sheet === 'product'}}">
       <template is="sheet-head" data="{{title:'商品详情'}}" />
       <scroll-view class="product-scroll" scroll-y="{{true}}">
-        <image class="product-big" src="{{selected.image}}" mode="aspectFit" />
+        <image class="product-big" src="{{selected.image}}" mode="aspectFit" data-id="{{selected.id}}" binderror="imageError" />
         <view class="split">
           <view class="fill product-focus-name">{{selected.name}}</view>
           <template is="money" data="{{amount:selected.amount}}" />
@@ -50,11 +50,12 @@
         <view class="product-spec">{{selected.spec}}<text class="spec-gap">·</text>{{selected.feature}}</view>
         <view class="sheet-text product-description">{{selected.description}}</view>
       </scroll-view>
-      <view class="split quantity-line divider-top">
+      <view wx:if="{{!catalogOnly}}" class="split quantity-line divider-top">
         <text class="strong">购买数量</text>
         <template is="counter" data="{{id:selected.id,value:quantity,min:1,max:limit,label:selected.name}}" />
       </view>
-      <view class="row sheet-action">
+      <button wx:if="{{catalogOnly}}" class="secondary sheet-action" bindtap="closeSheet">返回商品列表</button>
+      <view wx:else class="row sheet-action">
         <button class="secondary fill tap" bindtap="addSelected" hover-class="squish" hover-stay-time="70">加入购物袋</button>
         <button class="primary fill tap" bindtap="buyNow" data-id="{{selected.id}}" hover-class="squish" hover-stay-time="70">立即购买</button>
       </view>
@@ -70,7 +71,7 @@
       </view>
       <scroll-view scroll-y="{{true}}" class="bag-scroll">
         <view wx:for="{{bag.lines}}" wx:key="id" class="row bag-line">
-          <view class="photo bag-thumb"><image src="{{item.image}}" mode="aspectFit" /></view>
+          <view class="photo bag-thumb"><image src="{{item.image}}" mode="aspectFit" data-id="{{item.id}}" binderror="imageError" /></view>
           <view class="fill">
             <view class="strong bag-name">{{item.name}}</view>
             <view class="muted bag-spec">{{item.spec}}</view>

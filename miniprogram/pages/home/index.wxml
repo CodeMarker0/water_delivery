@@ -2,7 +2,11 @@
 <import src="../../ui/shop.wxml" />
 <view class="home-bar {{solid ? 'solid' : ''}}" style="padding-top:{{nav.status}}px">
   <view class="row" style="height:{{nav.bar}}px">
-    <view class="row destination" style="max-width:{{nav.usable}}px" bindtap="chooseAddress" hover-class="pressed" hover-stay-time="70" aria-role="button">
+    <view wx:if="{{catalogOnly}}" class="row destination" style="max-width:{{nav.usable}}px">
+      <text>清屿送水</text>
+      <text class="arrival-hint">暂未开放下单</text>
+    </view>
+    <view wx:else class="row destination" style="max-width:{{nav.usable}}px" bindtap="chooseAddress" hover-class="pressed" hover-stay-time="70" aria-role="button">
       <image class="home-pin" src="/assets/icons/location.png" />
       <text class="truncate">{{address ? address.area : '选择收货地址'}}</text>
       <image class="home-down" src="/assets/icons/down.png" />
@@ -20,14 +24,14 @@
   <swiper class="covers" circular="{{true}}" duration="400" current="{{slide}}" bindchange="changeSlide">
     <swiper-item wx:for="{{covers}}" wx:key="id">
       <view class="scene" data-id="{{item.id}}" bindtap="inspect" style="background:{{item.color}};top:{{inset}}px">
-        <image wx:if="{{inset > 0}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" />
-        <image class="scene-image" src="{{item.image}}" mode="aspectFill" />
+        <image wx:if="{{inset > 0}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
+        <image class="scene-image" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
         <view class="cover-copy">
           <view class="cover-title">{{item.title}}</view>
           <view class="cover-sub">{{item.sub}}</view>
           <button class="row order-now tap" data-id="{{item.id}}" catchtap="buyNow" hover-class="squish" hover-stay-time="70">
             <text class="order-now-price">¥{{item.amount}}</text>
-            <text>立即订购</text>
+            <text>{{catalogOnly ? '查看详情' : '立即订购'}}</text>
           </button>
         </view>
       </view>
@@ -50,8 +54,8 @@
       <image src="/assets/icons/search.png" />
     </button>
   </view>
-  <template is="products" data="{{list,cart,limit}}" />
+  <template is="products" data="{{list,cart,limit,catalogOnly}}" />
   <view wx:if="{{!list.length}}" class="empty muted">该分类暂无商品</view>
 </view>
-<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit}}" />
+<template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit,catalogOnly}}" />
 </block>

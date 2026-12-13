@@ -4,6 +4,7 @@ const { currentAddress } = require('../../lib/store')
 const { metrics, go } = require('../../lib/ui')
 const { deliveryDays } = require('../../lib/time')
 const remote = require('../../lib/remote')
+const api = require('../../lib/api')
 
 Page({
   data: {
@@ -23,8 +24,12 @@ Page({
   async loadShop() {
     this.setData({ error: '', loading: !this.data.address && !this.data.ready })
     try {
-      const [days] = await Promise.all([remote.loadCatalog(), remote.addresses()])
+      const days = await remote.loadCatalog()
       this.renderShop(days)
+      // The public storefront must also work before the customer signs in.
+      if (!remote.catalogOnly() && api.signedIn()) {
+        remote.addresses().then(() => this.setData({ address: currentAddress() })).catch(() => {})
+      }
     } catch (error) {
       this.setData({ loading: false, error: error.message })
     }
@@ -46,7 +51,7 @@ Page({
     const stuck = scrollTop >= (nav.width * 688 / 750 + inset - nav.total - 1)
     if (solid !== this.data.solid || stuck !== this.data.stuck) this.setData({ solid, stuck })
   },
-  chooseAddress() { go('address', '?pick=1') },
+  chooseAddress() { if (!this.data.catalogOnly) go('address', '?pick=1') },
   search() { go('search') },
   changeSlide(event) { this.setData({ slide: event.detail.current }) },
   jumpSlide(event) { this.setData({ slide: Number(event.currentTarget.dataset.index) }) },

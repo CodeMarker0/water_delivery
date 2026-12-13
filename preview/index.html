@@ -86,22 +86,31 @@ module.exports = { normalized, validationError }
 },
 "lib/api": (module,require,Page)=>{
 // Public configuration only. Never embed the merchant token or WeChat AppSecret here.
-// For a registered app set an HTTPS origin (no /api/v1 suffix).
-const productionOrigin = ''
+const productionOrigin = 'https://water.byterunning.cn'
 const localOrigin = 'http://127.0.0.1:8090'
 const localFlag = 'qingyu.use-local-api.v1'
 const sessions = {}
-let useLocal
+let selected
 
 function canSwitch() {
-  if (typeof wx === 'undefined' || productionOrigin || !wx.request || !wx.getDeviceInfo) return false
+  if (typeof wx === 'undefined' || !wx.request || !wx.getDeviceInfo) return false
   return wx.getDeviceInfo().platform === 'devtools'
 }
 
+function mode() {
+  if (typeof wx === 'undefined' || !wx.request) return 'demo'
+  if (!canSwitch()) return 'production'
+  if (selected) return selected
+  const saved = wx.getStorageSync(localFlag)
+  if (saved === true) return 'local'
+  if (['local', 'demo', 'production'].includes(saved)) return saved
+  const info = wx.getAccountInfoSync && wx.getAccountInfoSync().miniProgram
+  return info && /^wx[a-f0-9]{16}$/.test(info.appId) ? 'production' : 'demo'
+}
+
 function origin() {
-  if (productionOrigin) return productionOrigin
-  if (useLocal === undefined && canSwitch()) useLocal = !!wx.getStorageSync(localFlag)
-  return useLocal ? localOrigin : ''
+  const current = mode()
+  return current === 'production' ? productionOrigin : (current === 'local' ? localOrigin : '')
 }
 
 function send(host, path, method, data, headers) {
@@ -160,14 +169,18 @@ async function request(path, options = {}) {
   }
 }
 
-async function switchLocal(enable) {
+async function switchMode(next) {
   if (!canSwitch()) throw new Error('仅支持微信开发者工具')
-  if (enable) await request('/addresses', { host: localOrigin })
-  wx.setStorageSync(localFlag, enable)
-  useLocal = enable
+  if (!['local', 'demo', 'production'].includes(next)) throw new Error('未知数据源')
+  if (next === 'local') await request('/addresses', { host: localOrigin })
+  if (next === 'production') await request('/catalog', { host: productionOrigin, publicAccess: true })
+  wx.setStorageSync(localFlag, next)
+  selected = next
 }
 
-module.exports = { origin, request, canSwitch, switchLocal }
+const switchLocal = enable => switchMode(enable ? 'local' : 'demo')
+const signedIn = () => !!sessions[origin()]
+module.exports = { origin, request, canSwitch, switchMode, mode, switchLocal, signedIn }
 
 },
 "lib/catalog": (module,require,Page)=>{
@@ -227,17 +240,27 @@ function imageFor(id) {
   return known ? known.image : '/assets/icons/water-active.png'
 }
 
-function applyProducts(rows, policy) {
+function applyProducts(rows, policy, base = '') {
   const fresh = rows.map(p => ({
-    ...p, image: imageFor(p.id), amount: money(p.price)
+    ...p, image: base && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.id)
+      ? base + '/products/' + p.id + '.jpg' : imageFor(p.id), amount: money(p.price)
   }))
   const nextCovers = previewCovers.filter(c => fresh.some(p => p.id === c.id))
-    .map(c => ({ ...c, amount: fresh.find(p => p.id === c.id).amount }))
+    .map(c => ({ ...c, image: base ? base + '/covers/' + c.id + '.jpg' : c.image,
+      amount: fresh.find(p => p.id === c.id).amount }))
   products.splice(0, products.length, ...fresh)
   covers.splice(0, covers.length, ...nextCovers)
   for (const key of Object.keys(previewRules)) {
     if (Number.isInteger(policy[key])) rules[key] = policy[key]
   }
+}
+
+function useBundledImage(id, cover) {
+  const current = cover ? covers.find(c => c.id === id) : product(id)
+  if (!current || !current.image.startsWith('https://')) return false
+  const bundled = cover && previewCovers.find(c => c.id === id)
+  current.image = bundled ? bundled.image : imageFor(id)
+  return true
 }
 
 function resetProducts() { applyProducts(previewProducts, previewRules) }
@@ -295,7 +318,7 @@ function matches(word) {
 }
 
 module.exports = {
-  categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts,
+  categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts, useBundledImage,
   get limit() { return rules.quantityLimit },
   get depositAmount() { return money(rules.depositPerBarrel) }
 }
@@ -349,23 +372,45 @@ const { serverDays, serverDelivery } = require('./time')
 
 const enabled = () => !!api.origin()
 let catalogRequest
+let catalogHost
+let orderingEnabled
 let listVersion = 0
+
+const catalogOnly = () => enabled() && catalogHost === api.origin() && orderingEnabled === false
+
+async function canOrder() {
+  if (api.mode() === 'production' && catalogHost !== api.origin()) await loadCatalog()
+  return !catalogOnly()
+}
 
 // Sessions and demo data never share a store. Ignore responses from a previous mode.
 async function fetchData(path, options) {
   const host = api.origin()
+  if (path !== '/catalog' && !(await canOrder())) throw new Error('暂未开放下单')
+  if (api.origin() !== host) throw new Error('数据源已切换')
   const response = await api.request(path, options)
   if (api.origin() !== host) throw new Error('数据源已切换')
   return response
 }
 
 function loadCatalog() {
-  if (catalogRequest) return catalogRequest
-  catalogRequest = fetchData('/catalog', { publicAccess: true }).then(data => {
-    catalog.applyProducts(data.products, data.rules)
-    return serverDays(data)
-  }).finally(() => { catalogRequest = null })
-  return catalogRequest
+  const host = api.origin()
+  if (catalogRequest && catalogRequest.host === host) return catalogRequest.promise
+  const promise = fetchData('/catalog', { publicAccess: true }).then(data => {
+    if (host !== api.origin()) throw new Error('数据源已切换')
+    const days = serverDays(data)
+    const version = data.assetVersion
+    const base = /^https:\/\//.test(host) && /^[a-f0-9]{32}$/.test(version)
+      ? host + '/assets/' + version : ''
+    catalog.applyProducts(data.products, data.rules, base)
+    catalogHost = host
+    orderingEnabled = data.orderingEnabled !== false
+    return days
+  }).finally(() => {
+    if (catalogRequest && catalogRequest.promise === promise) catalogRequest = null
+  })
+  catalogRequest = { host, promise }
+  return promise
 }
 
 async function addresses() {
@@ -464,7 +509,7 @@ async function submit(page) {
   return order
 }
 
-module.exports = { enabled, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }
+module.exports = { enabled, catalogOnly, canOrder, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }
 
 },
 "lib/rules": (module,require,Page)=>{
@@ -527,6 +572,7 @@ const catalog = require('./catalog')
 const store = require('./store')
 const ui = require('./ui')
 const sheet = require('./sheet')
+const remote = require('./remote')
 
 function initialShop(hasTab) {
   return {
@@ -542,9 +588,20 @@ const shop = {
 
   refreshShop() {
     const { cart } = store.read()
-    const bag = catalog.summarize(cart)
-    this.setData({ cart, bag, limit: catalog.limit })
+    const catalogOnly = remote.catalogOnly()
+    const bag = catalog.summarize(catalogOnly ? {} : cart)
+    this.setData({ cart, bag, catalogOnly, limit: catalog.limit })
     if (!bag.count && this.data.sheet === 'bag') this.closeSheet()
+  },
+
+  imageError(event) {
+    const { id, cover } = event.currentTarget.dataset
+    if (!catalog.useBundledImage(id, !!cover)) return
+    if (cover) return this.setData({ covers: catalog.covers.slice() })
+    const list = this.data.list.map(p => catalog.product(p.id) || p)
+    const selected = this.data.selected
+    this.setData({ list, selected: selected && catalog.product(selected.id) })
+    this.refreshShop()
   },
 
   inspect(event) {
@@ -581,6 +638,7 @@ const shop = {
   },
 
   buyNow(event) {
+    if (this.data.catalogOnly) return this.inspect(event)
     const { id } = event.currentTarget.dataset
     const single = this.data.sheet === 'product'
     const qty = single ? this.data.quantity : 1
@@ -589,6 +647,7 @@ const shop = {
   },
 
   checkout() {
+    if (this.data.catalogOnly) return
     if (this.data.sheet) this.closeSheet()
     if (this.data.bag.count) ui.go('checkout', '?source=cart')
   }
@@ -957,7 +1016,8 @@ Page({
   async synchronize() {
     this.setData({ loading: true, error: '' })
     try {
-      const [days] = await Promise.all([remote.loadCatalog(), remote.addresses()])
+      const days = await remote.loadCatalog()
+      await remote.addresses()
       const slot = findSlot(days, this.data.slot.id) || days[0].slots[0]
       const { items, bill } = this.data
       const updated = summarize(items, bill.returns)
@@ -1189,6 +1249,7 @@ const { currentAddress } = require('../../lib/store')
 const { metrics, go } = require('../../lib/ui')
 const { deliveryDays } = require('../../lib/time')
 const remote = require('../../lib/remote')
+const api = require('../../lib/api')
 
 Page({
   data: {
@@ -1208,8 +1269,12 @@ Page({
   async loadShop() {
     this.setData({ error: '', loading: !this.data.address && !this.data.ready })
     try {
-      const [days] = await Promise.all([remote.loadCatalog(), remote.addresses()])
+      const days = await remote.loadCatalog()
       this.renderShop(days)
+      // The public storefront must also work before the customer signs in.
+      if (!remote.catalogOnly() && api.signedIn()) {
+        remote.addresses().then(() => this.setData({ address: currentAddress() })).catch(() => {})
+      }
     } catch (error) {
       this.setData({ loading: false, error: error.message })
     }
@@ -1231,7 +1296,7 @@ Page({
     const stuck = scrollTop >= (nav.width * 688 / 750 + inset - nav.total - 1)
     if (solid !== this.data.solid || stuck !== this.data.stuck) this.setData({ solid, stuck })
   },
-  chooseAddress() { go('address', '?pick=1') },
+  chooseAddress() { if (!this.data.catalogOnly) go('address', '?pick=1') },
   search() { go('search') },
   changeSlide(event) { this.setData({ slide: event.detail.current }) },
   jumpSlide(event) { this.setData({ slide: Number(event.currentTarget.dataset.index) }) },
@@ -1274,6 +1339,9 @@ Page({
       this.fetching = true
       this.setData({ fetching: true })
       try {
+        const catalogOnly = !(await remote.canOrder())
+        this.setData({ catalogOnly })
+        if (catalogOnly) return this.setData({ list: [], hasMore: false, error: '' })
         await remote.orders(more ? store.read().orders.length : 0)
         this.setData({ error: '' })
       } catch (error) {
@@ -1323,6 +1391,7 @@ const catalog = require('../../lib/catalog')
 const { pad } = require('../../lib/time')
 const { depositAmount } = require('../../lib/catalog')
 const { openHour, closeHour, prepMinutes, acceptDelay } = require('../../lib/rules')
+const sources = { demo: '离线体验', local: '本机联调', production: '线上水站' }
 
 const help = {
   delivery: {
@@ -1363,34 +1432,43 @@ Page({
   ...sheet,
   noop: ui.noop,
   onLoad() { this.setData({ nav: ui.metrics(), canSwitch: api.canSwitch() }) },
-  onShow() {
+  async onShow() {
     this.showProfile()
     if (remote.enabled()) {
-      Promise.all([remote.addresses(), remote.orders()])
-        .then(() => this.showProfile()).catch(error => ui.toast(error.message))
+      try {
+        if (await remote.canOrder()) await Promise.all([remote.addresses(), remote.orders()])
+        this.showProfile()
+      } catch (error) { ui.toast(error.message) }
     }
   },
   showProfile() {
     const { orders, addresses } = store.read()
     const online = remote.enabled()
+    const catalogOnly = remote.catalogOnly()
     const account = online ? store.currentAddress() : store.profile
-    const name = account ? account.name : '我的账户'
+    const name = catalogOnly ? '清屿送水' : (account ? account.name : '我的账户')
     this.setData({
-      online, profile: { name }, initial: name.charAt(0),
-      masked: account ? store.mask(account.phone) : '请添加收货地址',
+      online, catalogOnly, source: sources[api.mode()], profile: { name }, initial: name.charAt(0),
+      masked: catalogOnly ? '暂未开放下单' : (account ? store.mask(account.phone) : '请添加收货地址'),
       count: addresses.length, active: orders.filter(item => store.present(item).active).length
     })
   },
-  async toggleService(event) {
-    if (this.data.switching) return
-    const enable = event.detail.value
-    this.setData({ switching: true, online: enable })
+  chooseService() {
+    if (this.data.switching || !api.canSwitch()) return
+    const keys = Object.keys(sources)
+    wx.showActionSheet({
+      itemList: keys.map(key => sources[key]),
+      success: ({ tapIndex }) => this.changeService(keys[tapIndex])
+    })
+  },
+  async changeService(next) {
+    if (!next || next === api.mode() || this.data.switching) return
+    this.setData({ switching: true })
     try {
-      await api.switchLocal(enable)
+      await api.switchMode(next)
       catalog.resetProducts()
       wx.reLaunch({ url: '/pages/home/index' })
     } catch (error) {
-      this.setData({ online: remote.enabled() })
       ui.toast(error.message)
     } finally {
       this.setData({ switching: false })
@@ -1402,7 +1480,8 @@ Page({
     if (event.currentTarget.dataset.id === 'about' && this.data.online) {
       return this.showSheet('help', { info: {
         title: '关于清屿送水',
-        paragraphs: ['地址和订单由水站服务保存，购物袋保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
+        paragraphs: this.data.catalogOnly ? ['目前可浏览商品，暂未开放下单。'] :
+          ['地址和订单由水站服务保存，购物袋保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
       } })
     }
     this.showSheet('help', { info: help[event.currentTarget.dataset.id] })
@@ -2967,12 +3046,18 @@ Z([a,[3,'home-bar '],[[2,'?:'],[[7],[3,'solid']],[1,'solid'],[1,'']]])
 Z([a,[3,'padding-top:'],[[6],[[7],[3,'nav']],[3,'status']],[3,'px']])
 Z([3,'row'])
 Z([a,[3,'height:'],[[6],[[7],[3,'nav']],[3,'bar']],z[2][3]])
+Z([[7],[3,'catalogOnly']])
+Z([3,'row destination'])
+Z([a,[3,'max-width:'],[[6],[[7],[3,'nav']],[3,'usable']],z[2][3]])
+Z([3,'清屿送水'])
+Z([3,'arrival-hint'])
+Z([3,'暂未开放下单'])
 Z([3,'button'])
 Z([3,'chooseAddress'])
-Z([3,'row destination'])
+Z(z[6])
 Z([3,'pressed'])
 Z([3,'70'])
-Z([a,[3,'max-width:'],[[6],[[7],[3,'nav']],[3,'usable']],z[2][3]])
+Z([a,z[7][1],z[7][2],z[2][3]])
 Z([3,'home-pin'])
 Z([3,'/assets/icons/location.png'])
 Z([3,'truncate'])
@@ -2980,7 +3065,7 @@ Z([a,[[2,'?:'],[[7],[3,'address']],[[6],[[7],[3,'address']],[3,'area']],[1,'选�
 Z([3,'home-down'])
 Z([3,'/assets/icons/down.png'])
 Z([[7],[3,'address']])
-Z([3,'arrival-hint'])
+Z(z[9])
 Z([a,[[7],[3,'estimate']]])
 Z([[2,'||'],[[7],[3,'error']],[[7],[3,'loading']]])
 Z([3,'empty'])
@@ -3004,14 +3089,20 @@ Z([3,'id'])
 Z([3,'inspect'])
 Z([3,'scene'])
 Z([[6],[[7],[3,'item']],[3,'id']])
-Z([a,[3,'background:'],[[6],[[7],[3,'item']],[3,'color']],[3,';top:'],z[31][2],z[2][3]])
+Z([a,[3,'background:'],[[6],[[7],[3,'item']],[3,'color']],[3,';top:'],z[37][2],z[2][3]])
 Z([[2,'>'],[[7],[3,'inset']],[1,0]])
+Z([3,'imageError'])
 Z([3,'scene-image extend'])
+Z([3,'1'])
+Z(z[47])
 Z([3,'aspectFill'])
 Z([[6],[[7],[3,'item']],[3,'image']])
+Z(z[50])
 Z([3,'scene-image'])
-Z(z[45])
-Z(z[46])
+Z(z[52])
+Z(z[47])
+Z(z[54])
+Z(z[55])
 Z([3,'cover-copy'])
 Z([3,'cover-title'])
 Z([a,[[6],[[7],[3,'item']],[3,'title']]])
@@ -3019,43 +3110,43 @@ Z([3,'cover-sub'])
 Z([a,[[6],[[7],[3,'item']],[3,'sub']]])
 Z([3,'buyNow'])
 Z([3,'row order-now tap'])
-Z(z[41])
+Z(z[47])
 Z([3,'squish'])
-Z(z[9])
+Z(z[15])
 Z([3,'order-now-price'])
 Z([a,[3,'¥'],[[6],[[7],[3,'item']],[3,'amount']]])
-Z([3,'立即订购'])
+Z([a,[[2,'?:'],[[7],[3,'catalogOnly']],[1,'查看详情'],[1,'立即订购']]])
 Z([3,'slide-dots row'])
-Z(z[37])
-Z(z[38])
+Z(z[43])
+Z(z[44])
 Z([3,'jumpSlide'])
 Z([3,'dot-hit center'])
 Z([[7],[3,'index']])
 Z([a,[3,'dot '],[[2,'?:'],[[2,'==='],[[7],[3,'index']],[[7],[3,'slide']]],[1,'current'],[1,'']]])
-Z([a,[3,'height:calc(66rpx + '],z[22][2],z[31][3]])
+Z([a,[3,'height:calc(66rpx + '],z[28][2],z[37][3]])
 Z([a,[3,'catalog '],[[2,'?:'],[[6],[[7],[3,'bag']],[3,'count']],[1,'has-bag'],[1,'']]])
 Z([a,[3,'filters split '],[[2,'?:'],[[7],[3,'stuck']],[1,'sticky'],[1,'']]])
-Z([a,[3,'top:'],z[22][2],z[2][3]])
+Z([a,[3,'top:'],z[28][2],z[2][3]])
 Z([3,'row fill tabs'])
 Z([[7],[3,'categories']])
 Z([3,'*this'])
 Z([3,'filter'])
 Z([a,[3,'filter center '],[[2,'?:'],[[2,'==='],[[7],[3,'category']],[[7],[3,'item']]],[1,'chosen'],[1,'']]])
 Z([[7],[3,'item']])
-Z(z[8])
-Z(z[9])
+Z(z[14])
+Z(z[15])
 Z([a,[[7],[3,'item']]])
 Z([3,'搜索商品'])
 Z([3,'search'])
 Z([3,'find center'])
-Z(z[8])
+Z(z[14])
 Z([3,'/assets/icons/search.png'])
-Z([[9],[[9],[[8],'list',[[7],[3,'list']]],[[8],'cart',[[7],[3,'cart']]]],[[8],'limit',[[7],[3,'limit']]]])
+Z([[9],[[9],[[9],[[8],'list',[[7],[3,'list']]],[[8],'cart',[[7],[3,'cart']]]],[[8],'limit',[[7],[3,'limit']]]],[[8],'catalogOnly',[[7],[3,'catalogOnly']]]])
 Z([3,'products'])
 Z([[2,'!'],[[6],[[7],[3,'list']],[3,'length']]])
 Z([3,'empty muted'])
 Z([3,'该分类暂无商品'])
-Z([[9],[[9],[[9],[[9],[[9],[[9],[[8],'bag',[[7],[3,'bag']]],[[8],'hasTab',[[7],[3,'hasTab']]]],[[8],'sheet',[[7],[3,'sheet']]]],[[8],'selected',[[7],[3,'selected']]]],[[8],'quantity',[[7],[3,'quantity']]]],[[8],'sheetStyle',[[7],[3,'sheetStyle']]]],[[8],'limit',[[7],[3,'limit']]]])
+Z([[9],[[9],[[9],[[9],[[9],[[9],[[9],[[8],'bag',[[7],[3,'bag']]],[[8],'hasTab',[[7],[3,'hasTab']]]],[[8],'sheet',[[7],[3,'sheet']]]],[[8],'selected',[[7],[3,'selected']]]],[[8],'quantity',[[7],[3,'quantity']]]],[[8],'sheetStyle',[[7],[3,'sheetStyle']]]],[[8],'limit',[[7],[3,'limit']]]],[[8],'catalogOnly',[[7],[3,'catalogOnly']]]])
 Z([3,'basket'])
 })(__WXML_GLOBAL__.ops_cached.$gwx_5);return __WXML_GLOBAL__.ops_cached.$gwx_5
 }
@@ -3075,12 +3166,19 @@ Z([a,[3,'fill center segment-item '],[[2,'?:'],[[2,'==='],[[6],[[7],[3,'item']],
 Z([[6],[[7],[3,'item']],[3,'key']])
 Z([a,[[6],[[7],[3,'item']],[3,'name']]])
 Z([3,'page-body order-page'])
-Z([[7],[3,'error']])
+Z([[7],[3,'catalogOnly']])
 Z([3,'empty'])
 Z([3,'empty-title'])
+Z([3,'暂未开放下单'])
+Z([3,'shop'])
+Z([3,'secondary'])
+Z([3,'浏览商品'])
+Z([[7],[3,'error']])
+Z(z[13])
+Z(z[14])
 Z([a,[[7],[3,'error']]])
 Z([3,'retry'])
-Z([3,'secondary'])
+Z(z[17])
 Z([3,'重新加载'])
 Z([[2,'&&'],[[7],[3,'fetching']],[[2,'!'],[[6],[[7],[3,'list']],[3,'length']]]])
 Z([3,'empty muted'])
@@ -3089,7 +3187,7 @@ Z([[2,'&&'],[[2,'!'],[[6],[[7],[3,'list']],[3,'length']]],[[2,'!'],[[7],[3,'hasM
 Z(z[13])
 Z(z[14])
 Z([a,[[6],[[7],[3,'placeholders']],[[7],[3,'filter']]]])
-Z([3,'shop'])
+Z(z[16])
 Z(z[17])
 Z([3,'pressed'])
 Z([3,'去订水'])
@@ -3106,7 +3204,7 @@ Z([3,'row order-time'])
 Z([a,[[6],[[7],[3,'order']],[3,'time']]])
 Z([3,'chevron'])
 Z([[6],[[6],[[7],[3,'order']],[3,'bill']],[3,'lines']])
-Z(z[32])
+Z(z[39])
 Z([3,'row summary-product'])
 Z([3,'photo summary-photo'])
 Z([3,'aspectFit'])
@@ -3124,22 +3222,22 @@ Z([3,'truncate'])
 Z([a,[[6],[[6],[[7],[3,'order']],[3,'address']],[3,'area']],[3,' '],[[6],[[6],[[7],[3,'order']],[3,'address']],[3,'room']]])
 Z([3,'split order-cost divider-top'])
 Z([3,'row'])
-Z(z[53])
+Z(z[60])
 Z([a,[3,'共 '],[[6],[[6],[[7],[3,'order']],[3,'bill']],[3,'count']],[3,' 件']])
 Z([3,'summary-total'])
 Z([a,[3,'合计 ¥'],[[6],[[6],[[7],[3,'order']],[3,'bill']],[3,'total']]])
 Z([[6],[[7],[3,'order']],[3,'active']])
-Z(z[33])
+Z(z[40])
 Z([3,'secondary tap again'])
-Z(z[35])
+Z(z[42])
 Z([3,'squish'])
 Z([3,'70'])
 Z([3,'查看进度'])
 Z([3,'again'])
-Z(z[67])
-Z(z[35])
-Z(z[69])
-Z(z[70])
+Z(z[74])
+Z(z[42])
+Z(z[76])
+Z(z[77])
 Z([3,'再来一单'])
 Z([[7],[3,'hasMore']])
 Z([3,'more'])
@@ -3163,6 +3261,7 @@ Z([3,'profile-name'])
 Z([a,[[6],[[7],[3,'profile']],[3,'name']]])
 Z([3,'profile-phone muted'])
 Z([a,[[7],[3,'masked']]])
+Z([[2,'!'],[[7],[3,'catalogOnly']]])
 Z([3,'group'])
 Z([3,'orders'])
 Z([3,'cell'])
@@ -3175,37 +3274,39 @@ Z([3,'cell-value muted label'])
 Z([a,[[2,'?:'],[[7],[3,'active']],[[2,'+'],[[7],[3,'active']],[1,' 笔进行中']],[1,'']]])
 Z([3,'chevron'])
 Z([3,'addresses'])
-Z(z[14])
 Z(z[15])
 Z(z[16])
+Z(z[17])
 Z([3,'/assets/icons/location.png'])
-Z(z[18])
+Z(z[19])
 Z([3,'收货地址'])
-Z(z[20])
+Z(z[21])
 Z([a,[[2,'?:'],[[7],[3,'count']],[[2,'+'],[[7],[3,'count']],[1,' 个地址']],[1,'去添加']]])
-Z(z[22])
-Z(z[12])
+Z(z[23])
+Z(z[13])
 Z([[7],[3,'items']])
 Z([3,'id'])
 Z([3,'help'])
-Z(z[14])
-Z([[6],[[7],[3,'item']],[3,'id']])
 Z(z[15])
+Z([[6],[[7],[3,'item']],[3,'id']])
 Z(z[16])
+Z(z[17])
 Z([a,[3,'/assets/icons/'],[[6],[[7],[3,'item']],[3,'icon']],[3,'.png']])
 Z(z[7])
 Z([a,[[6],[[7],[3,'item']],[3,'title']]])
-Z(z[22])
+Z(z[23])
 Z([[7],[3,'canSwitch']])
-Z(z[12])
-Z([3,'cell split'])
-Z([3,'连接本机后端'])
-Z([3,'toggleService'])
-Z([[7],[3,'online']])
-Z([3,'#087af6'])
-Z([[7],[3,'switching']])
+Z(z[13])
+Z([3,'chooseService'])
+Z(z[15])
+Z(z[16])
+Z(z[19])
+Z([3,'调试数据源'])
+Z(z[21])
+Z([a,[[2,'?:'],[[7],[3,'switching']],[1,'正在连接…'],[[7],[3,'source']]]])
+Z(z[23])
 Z([3,'version'])
-Z([a,[3,'清屿送水'],[[2,'?:'],[[7],[3,'online']],[[2,'?:'],[[7],[3,'canSwitch']],[1,' · 本机联调'],[1,'']],[1,' · 离线体验版']]])
+Z([a,[3,'清屿送水'],[[2,'?:'],[[7],[3,'canSwitch']],[[2,'+'],[1,' · '],[[7],[3,'source']]],[[2,'?:'],[[7],[3,'online']],[1,''],[1,' · 离线体验版']]]])
 Z([[7],[3,'sheet']])
 Z([3,'sheet-root'])
 Z([3,'dismiss'])
@@ -3269,11 +3370,11 @@ Z([3,'empty-title'])
 Z([3,'没有找到相关商品'])
 Z([3,'muted'])
 Z([3,'换个品牌或容量试试'])
-Z([[9],[[9],[[8],'list',[[7],[3,'list']]],[[8],'cart',[[7],[3,'cart']]]],[[8],'limit',[[7],[3,'limit']]]])
+Z([[9],[[9],[[9],[[8],'list',[[7],[3,'list']]],[[8],'cart',[[7],[3,'cart']]]],[[8],'limit',[[7],[3,'limit']]]],[[8],'catalogOnly',[[7],[3,'catalogOnly']]]])
 Z([3,'products'])
 Z([[6],[[7],[3,'bag']],[3,'count']])
 Z([3,'footer-space'])
-Z([[9],[[9],[[9],[[9],[[9],[[9],[[8],'bag',[[7],[3,'bag']]],[[8],'hasTab',[[7],[3,'hasTab']]]],[[8],'sheet',[[7],[3,'sheet']]]],[[8],'selected',[[7],[3,'selected']]]],[[8],'quantity',[[7],[3,'quantity']]]],[[8],'sheetStyle',[[7],[3,'sheetStyle']]]],[[8],'limit',[[7],[3,'limit']]]])
+Z([[9],[[9],[[9],[[9],[[9],[[9],[[9],[[8],'bag',[[7],[3,'bag']]],[[8],'hasTab',[[7],[3,'hasTab']]]],[[8],'sheet',[[7],[3,'sheet']]]],[[8],'selected',[[7],[3,'selected']]]],[[8],'quantity',[[7],[3,'quantity']]]],[[8],'sheetStyle',[[7],[3,'sheetStyle']]]],[[8],'limit',[[7],[3,'limit']]]],[[8],'catalogOnly',[[7],[3,'catalogOnly']]]])
 Z([3,'basket'])
 })(__WXML_GLOBAL__.ops_cached.$gwx_8);return __WXML_GLOBAL__.ops_cached.$gwx_8
 }
@@ -3386,6 +3487,8 @@ Z([[6],[[7],[3,'item']],[3,'id']])
 Z([3,'row-touch'])
 Z([3,'70'])
 Z([3,'photo product-photo'])
+Z([3,'imageError'])
+Z(z[6])
 Z([3,'aspectFit'])
 Z([[6],[[7],[3,'item']],[3,'image']])
 Z([3,'fill product-info'])
@@ -3399,6 +3502,7 @@ Z([a,[[6],[[7],[3,'item']],[3,'feature']]])
 Z([3,'product-bottom split'])
 Z([[8],'amount',[[6],[[7],[3,'item']],[3,'amount']]])
 Z([3,'money'])
+Z([[2,'!'],[[7],[3,'catalogOnly']]])
 Z([[9],[[9],[[9],[[9],[[8],'id',[[6],[[7],[3,'item']],[3,'id']]],[[8],'value',[[6],[[7],[3,'cart']],[[6],[[7],[3,'item']],[3,'id']]]]],[[8],'min',[1,0]]],[[8],'max',[[7],[3,'limit']]]],[[8],'label',[[6],[[7],[3,'item']],[3,'name']]]])
 Z([3,'counter'])
 Z([3,'basket'])
@@ -3415,7 +3519,7 @@ Z([a,[[6],[[7],[3,'bag']],[3,'count']]])
 Z([3,'fill'])
 Z([3,'row'])
 Z([[8],'amount',[[6],[[7],[3,'bag']],[3,'subtotal']]])
-Z(z[22])
+Z(z[24])
 Z([3,'bag-up'])
 Z([3,'/assets/icons/up.png'])
 Z([[6],[[7],[3,'bag']],[3,'barrels']])
@@ -3438,78 +3542,87 @@ Z([[8],'title',[1,'商品详情']])
 Z([3,'sheet-head'])
 Z([3,'product-scroll'])
 Z([1,true])
-Z([3,'product-big'])
 Z(z[10])
+Z([3,'product-big'])
+Z([[6],[[7],[3,'selected']],[3,'id']])
+Z(z[12])
 Z([[6],[[7],[3,'selected']],[3,'image']])
 Z([3,'split'])
 Z([3,'fill product-focus-name'])
 Z([a,[[6],[[7],[3,'selected']],[3,'name']]])
 Z([[8],'amount',[[6],[[7],[3,'selected']],[3,'amount']]])
-Z(z[22])
-Z(z[15])
-Z([a,[[6],[[7],[3,'selected']],[3,'spec']]])
+Z(z[24])
 Z(z[17])
-Z(z[18])
+Z([a,[[6],[[7],[3,'selected']],[3,'spec']]])
+Z(z[19])
+Z(z[20])
 Z([a,[[6],[[7],[3,'selected']],[3,'feature']]])
 Z([3,'sheet-text product-description'])
 Z([a,[[6],[[7],[3,'selected']],[3,'description']]])
+Z(z[25])
 Z([3,'split quantity-line divider-top'])
 Z([3,'strong'])
 Z([3,'购买数量'])
 Z([[9],[[9],[[9],[[9],[[8],'id',[[6],[[7],[3,'selected']],[3,'id']]],[[8],'value',[[7],[3,'quantity']]]],[[8],'min',[1,1]]],[[8],'max',[[7],[3,'limit']]]],[[8],'label',[[6],[[7],[3,'selected']],[3,'name']]]])
-Z(z[24])
+Z(z[27])
+Z([[7],[3,'catalogOnly']])
+Z([3,'closeSheet'])
+Z([3,'secondary sheet-action'])
+Z([3,'返回商品列表'])
 Z([3,'row sheet-action'])
 Z([3,'addSelected'])
 Z([3,'secondary fill tap'])
-Z(z[47])
+Z(z[50])
 Z(z[8])
 Z([3,'加入购物袋'])
 Z([3,'buyNow'])
 Z([3,'primary fill tap'])
-Z([[6],[[7],[3,'selected']],[3,'id']])
-Z(z[47])
+Z(z[67])
+Z(z[50])
 Z(z[8])
 Z([3,'立即购买'])
 Z([[2,'==='],[[7],[3,'sheet']],[1,'bag']])
-Z(z[56])
-Z(z[57])
-Z([[8],'title',[1,'购物袋']])
 Z(z[59])
+Z(z[60])
+Z([[8],'title',[1,'购物袋']])
+Z(z[62])
 Z([3,'split bag-clear-row label muted'])
-Z([a,[3,'共 '],z[35][1],[3,' 件']])
+Z([a,[3,'共 '],z[38][1],[3,' 件']])
 Z([3,'clearBag'])
 Z([3,'row clear-bag'])
-Z(z[31])
+Z(z[34])
 Z([3,'/assets/icons/bin.png'])
 Z([3,'清空\n        '])
 Z([3,'bag-scroll'])
-Z(z[61])
+Z(z[64])
 Z([[6],[[7],[3,'bag']],[3,'lines']])
 Z(z[3])
 Z([3,'row bag-line'])
 Z([3,'photo bag-thumb'])
 Z(z[10])
-Z(z[11])
-Z(z[36])
+Z(z[6])
+Z(z[12])
+Z(z[13])
+Z(z[39])
 Z([3,'strong bag-name'])
-Z([a,z[14][1]])
-Z([3,'muted bag-spec'])
 Z([a,z[16][1]])
-Z(z[78])
+Z([3,'muted bag-spec'])
+Z([a,z[18][1]])
+Z(z[84])
 Z([a,[3,'¥'],[[6],[[7],[3,'item']],[3,'amount']]])
 Z([[9],[[9],[[9],[[9],[[8],'id',[[6],[[7],[3,'item']],[3,'id']]],[[8],'value',[[6],[[7],[3,'item']],[3,'qty']]]],[[8],'min',[1,0]]],[[8],'max',[[7],[3,'limit']]]],[[8],'label',[[6],[[7],[3,'item']],[3,'name']]]])
-Z(z[24])
+Z(z[27])
 Z([3,'split sheet-action'])
-Z(z[38])
-Z(z[22])
-Z(z[42])
-Z(z[43])
-Z(z[44])
+Z(z[41])
+Z(z[24])
 Z(z[45])
-Z([3,'primary bag-go tap'])
+Z(z[46])
 Z(z[47])
+Z(z[48])
+Z([3,'primary bag-go tap'])
+Z(z[50])
 Z(z[8])
-Z(z[49])
+Z(z[52])
 })(__WXML_GLOBAL__.ops_cached.$gwx_11);return __WXML_GLOBAL__.ops_cached.$gwx_11
 }
 __WXML_GLOBAL__.ops_set.$gwx=z;
@@ -4624,181 +4737,199 @@ _(r,cSL)
 _ai(hQL,x[7],e_,x[6],2,2)
 var oTL=_mz(z,'view',['class',1,'style',1],[],e,s,gg)
 var lUL=_mz(z,'view',['class',3,'style',1],[],e,s,gg)
-var aVL=_mz(z,'view',['ariaRole',5,'bindtap',1,'class',2,'hoverClass',3,'hoverStayTime',4,'style',5],[],e,s,gg)
-var eXL=_mz(z,'image',['class',11,'src',1],[],e,s,gg)
-_(aVL,eXL)
-var bYL=_n('text')
-_rz(z,bYL,'class',13,e,s,gg)
-var oZL=_oz(z,14,e,s,gg)
-_(bYL,oZL)
-_(aVL,bYL)
-var x1L=_mz(z,'image',['class',15,'src',1],[],e,s,gg)
-_(aVL,x1L)
-var tWL=_v()
-_(aVL,tWL)
-if(_oz(z,17,e,s,gg)){tWL.wxVkey=1
-var o2L=_n('text')
-_rz(z,o2L,'class',18,e,s,gg)
-var f3L=_oz(z,19,e,s,gg)
-_(o2L,f3L)
-_(tWL,o2L)
-}
-tWL.wxXCkey=1
+var aVL=_v()
 _(lUL,aVL)
+if(_oz(z,5,e,s,gg)){aVL.wxVkey=1
+var tWL=_mz(z,'view',['class',6,'style',1],[],e,s,gg)
+var eXL=_n('text')
+var bYL=_oz(z,8,e,s,gg)
+_(eXL,bYL)
+_(tWL,eXL)
+var oZL=_n('text')
+_rz(z,oZL,'class',9,e,s,gg)
+var x1L=_oz(z,10,e,s,gg)
+_(oZL,x1L)
+_(tWL,oZL)
+_(aVL,tWL)
+}
+else{aVL.wxVkey=2
+var o2L=_mz(z,'view',['ariaRole',11,'bindtap',1,'class',2,'hoverClass',3,'hoverStayTime',4,'style',5],[],e,s,gg)
+var c4L=_mz(z,'image',['class',17,'src',1],[],e,s,gg)
+_(o2L,c4L)
+var h5L=_n('text')
+_rz(z,h5L,'class',19,e,s,gg)
+var o6L=_oz(z,20,e,s,gg)
+_(h5L,o6L)
+_(o2L,h5L)
+var c7L=_mz(z,'image',['class',21,'src',1],[],e,s,gg)
+_(o2L,c7L)
+var f3L=_v()
+_(o2L,f3L)
+if(_oz(z,23,e,s,gg)){f3L.wxVkey=1
+var o8L=_n('text')
+_rz(z,o8L,'class',24,e,s,gg)
+var l9L=_oz(z,25,e,s,gg)
+_(o8L,l9L)
+_(f3L,o8L)
+}
+f3L.wxXCkey=1
+_(aVL,o2L)
+}
+aVL.wxXCkey=1
 _(oTL,lUL)
 _(r,oTL)
 var oRL=_v()
 _(r,oRL)
-if(_oz(z,20,e,s,gg)){oRL.wxVkey=1
-var c4L=_mz(z,'view',['class',21,'style',1],[],e,s,gg)
-var o6L=_n('view')
-_rz(z,o6L,'class',23,e,s,gg)
-var c7L=_oz(z,24,e,s,gg)
-_(o6L,c7L)
-_(c4L,o6L)
-var h5L=_v()
-_(c4L,h5L)
-if(_oz(z,25,e,s,gg)){h5L.wxVkey=1
-var o8L=_mz(z,'button',['bindtap',26,'class',1],[],e,s,gg)
-var l9L=_oz(z,28,e,s,gg)
-_(o8L,l9L)
-_(h5L,o8L)
+if(_oz(z,26,e,s,gg)){oRL.wxVkey=1
+var a0L=_mz(z,'view',['class',27,'style',1],[],e,s,gg)
+var eBM=_n('view')
+_rz(z,eBM,'class',29,e,s,gg)
+var bCM=_oz(z,30,e,s,gg)
+_(eBM,bCM)
+_(a0L,eBM)
+var tAM=_v()
+_(a0L,tAM)
+if(_oz(z,31,e,s,gg)){tAM.wxVkey=1
+var oDM=_mz(z,'button',['bindtap',32,'class',1],[],e,s,gg)
+var xEM=_oz(z,34,e,s,gg)
+_(oDM,xEM)
+_(tAM,oDM)
 }
-h5L.wxXCkey=1
-_(oRL,c4L)
+tAM.wxXCkey=1
+_(oRL,a0L)
 }
 else{oRL.wxVkey=2
-var a0L=_v()
-_(oRL,a0L)
-if(_oz(z,29,e,s,gg)){a0L.wxVkey=1
-var tAM=_mz(z,'view',['class',30,'style',1],[],e,s,gg)
-var eBM=_mz(z,'swiper',['bindchange',32,'circular',1,'class',2,'current',3,'duration',4],[],e,s,gg)
-var bCM=_v()
-_(eBM,bCM)
-var oDM=function(oFM,xEM,fGM,gg){
-var hIM=_n('swiper-item')
-var oJM=_mz(z,'view',['bindtap',39,'class',1,'data-id',2,'style',3],[],oFM,xEM,gg)
-var cKM=_v()
-_(oJM,cKM)
-if(_oz(z,43,oFM,xEM,gg)){cKM.wxVkey=1
-var oLM=_mz(z,'image',['class',44,'mode',1,'src',2],[],oFM,xEM,gg)
-_(cKM,oLM)
-}
-var lMM=_mz(z,'image',['class',47,'mode',1,'src',2],[],oFM,xEM,gg)
-_(oJM,lMM)
-var aNM=_n('view')
-_rz(z,aNM,'class',50,oFM,xEM,gg)
-var tOM=_n('view')
-_rz(z,tOM,'class',51,oFM,xEM,gg)
-var ePM=_oz(z,52,oFM,xEM,gg)
-_(tOM,ePM)
-_(aNM,tOM)
-var bQM=_n('view')
-_rz(z,bQM,'class',53,oFM,xEM,gg)
-var oRM=_oz(z,54,oFM,xEM,gg)
+var oFM=_v()
+_(oRL,oFM)
+if(_oz(z,35,e,s,gg)){oFM.wxVkey=1
+var fGM=_mz(z,'view',['class',36,'style',1],[],e,s,gg)
+var cHM=_mz(z,'swiper',['bindchange',38,'circular',1,'class',2,'current',3,'duration',4],[],e,s,gg)
+var hIM=_v()
+_(cHM,hIM)
+var oJM=function(oLM,cKM,lMM,gg){
+var tOM=_n('swiper-item')
+var ePM=_mz(z,'view',['bindtap',45,'class',1,'data-id',2,'style',3],[],oLM,cKM,gg)
+var bQM=_v()
+_(ePM,bQM)
+if(_oz(z,49,oLM,cKM,gg)){bQM.wxVkey=1
+var oRM=_mz(z,'image',['binderror',50,'class',1,'data-cover',2,'data-id',3,'mode',4,'src',5],[],oLM,cKM,gg)
 _(bQM,oRM)
-_(aNM,bQM)
-var xSM=_mz(z,'button',['catchtap',55,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],oFM,xEM,gg)
-var oTM=_n('text')
-_rz(z,oTM,'class',60,oFM,xEM,gg)
-var fUM=_oz(z,61,oFM,xEM,gg)
+}
+var xSM=_mz(z,'image',['binderror',56,'class',1,'data-cover',2,'data-id',3,'mode',4,'src',5],[],oLM,cKM,gg)
+_(ePM,xSM)
+var oTM=_n('view')
+_rz(z,oTM,'class',62,oLM,cKM,gg)
+var fUM=_n('view')
+_rz(z,fUM,'class',63,oLM,cKM,gg)
+var cVM=_oz(z,64,oLM,cKM,gg)
+_(fUM,cVM)
 _(oTM,fUM)
-_(xSM,oTM)
-var cVM=_n('text')
-var hWM=_oz(z,62,oFM,xEM,gg)
-_(cVM,hWM)
-_(xSM,cVM)
-_(aNM,xSM)
-_(oJM,aNM)
-cKM.wxXCkey=1
-_(hIM,oJM)
-_(fGM,hIM)
-return fGM
+var hWM=_n('view')
+_rz(z,hWM,'class',65,oLM,cKM,gg)
+var oXM=_oz(z,66,oLM,cKM,gg)
+_(hWM,oXM)
+_(oTM,hWM)
+var cYM=_mz(z,'button',['catchtap',67,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],oLM,cKM,gg)
+var oZM=_n('text')
+_rz(z,oZM,'class',72,oLM,cKM,gg)
+var l1M=_oz(z,73,oLM,cKM,gg)
+_(oZM,l1M)
+_(cYM,oZM)
+var a2M=_n('text')
+var t3M=_oz(z,74,oLM,cKM,gg)
+_(a2M,t3M)
+_(cYM,a2M)
+_(oTM,cYM)
+_(ePM,oTM)
+bQM.wxXCkey=1
+_(tOM,ePM)
+_(lMM,tOM)
+return lMM
 }
-bCM.wxXCkey=2
-_2z(z,37,oDM,e,s,gg,bCM,'item','index','id')
-_(tAM,eBM)
-var oXM=_n('view')
-_rz(z,oXM,'class',63,e,s,gg)
-var cYM=_v()
-_(oXM,cYM)
-var oZM=function(a2M,l1M,t3M,gg){
-var b5M=_mz(z,'view',['bindtap',66,'class',1,'data-index',2],[],a2M,l1M,gg)
-var o6M=_n('view')
-_rz(z,o6M,'class',69,a2M,l1M,gg)
-_(b5M,o6M)
-_(t3M,b5M)
-return t3M
-}
-cYM.wxXCkey=2
-_2z(z,64,oZM,e,s,gg,cYM,'item','index','id')
-_(tAM,oXM)
-_(a0L,tAM)
-}
-else{a0L.wxVkey=2
-var x7M=_n('view')
-_rz(z,x7M,'style',70,e,s,gg)
-_(a0L,x7M)
-}
-var o8M=_n('view')
-_rz(z,o8M,'class',71,e,s,gg)
-var c0M=_mz(z,'view',['class',72,'style',1],[],e,s,gg)
-var hAN=_n('view')
-_rz(z,hAN,'class',74,e,s,gg)
-var oBN=_v()
+hIM.wxXCkey=2
+_2z(z,43,oJM,e,s,gg,hIM,'item','index','id')
+_(fGM,cHM)
+var e4M=_n('view')
+_rz(z,e4M,'class',75,e,s,gg)
+var b5M=_v()
+_(e4M,b5M)
+var o6M=function(o8M,x7M,f9M,gg){
+var hAN=_mz(z,'view',['bindtap',78,'class',1,'data-index',2],[],o8M,x7M,gg)
+var oBN=_n('view')
+_rz(z,oBN,'class',81,o8M,x7M,gg)
 _(hAN,oBN)
-var cCN=function(lEN,oDN,aFN,gg){
-var eHN=_mz(z,'view',['bindtap',77,'class',1,'data-name',2,'hoverClass',3,'hoverStayTime',4],[],lEN,oDN,gg)
-var bIN=_oz(z,82,lEN,oDN,gg)
-_(eHN,bIN)
-_(aFN,eHN)
-return aFN
+_(f9M,hAN)
+return f9M
 }
-oBN.wxXCkey=2
-_2z(z,75,cCN,e,s,gg,oBN,'item','index','*this')
-_(c0M,hAN)
-var oJN=_mz(z,'button',['ariaLabel',83,'bindtap',1,'class',2,'hoverClass',3],[],e,s,gg)
-var xKN=_n('image')
-_rz(z,xKN,'src',87,e,s,gg)
-_(oJN,xKN)
-_(c0M,oJN)
-_(o8M,c0M)
-var oLN=_v()
-_(o8M,oLN)
-var fMN=_oz(z,89,e,s,gg)
-var cNN=_gd(x[6],fMN,e_,d_)
-if(cNN){
-var hON=_1z(z,88,e,s,gg) || {}
-var cur_globalf=gg.f
-oLN.wxXCkey=3
-cNN(hON,hON,oLN,gg)
-gg.f=cur_globalf
+b5M.wxXCkey=2
+_2z(z,76,o6M,e,s,gg,b5M,'item','index','id')
+_(fGM,e4M)
+_(oFM,fGM)
 }
-else _w(fMN,x[6],53,16)
-var f9M=_v()
-_(o8M,f9M)
-if(_oz(z,90,e,s,gg)){f9M.wxVkey=1
-var oPN=_n('view')
-_rz(z,oPN,'class',91,e,s,gg)
-var cQN=_oz(z,92,e,s,gg)
+else{oFM.wxVkey=2
+var cCN=_n('view')
+_rz(z,cCN,'style',82,e,s,gg)
+_(oFM,cCN)
+}
+var oDN=_n('view')
+_rz(z,oDN,'class',83,e,s,gg)
+var aFN=_mz(z,'view',['class',84,'style',1],[],e,s,gg)
+var tGN=_n('view')
+_rz(z,tGN,'class',86,e,s,gg)
+var eHN=_v()
+_(tGN,eHN)
+var bIN=function(xKN,oJN,oLN,gg){
+var cNN=_mz(z,'view',['bindtap',89,'class',1,'data-name',2,'hoverClass',3,'hoverStayTime',4],[],xKN,oJN,gg)
+var hON=_oz(z,94,xKN,oJN,gg)
+_(cNN,hON)
+_(oLN,cNN)
+return oLN
+}
+eHN.wxXCkey=2
+_2z(z,87,bIN,e,s,gg,eHN,'item','index','*this')
+_(aFN,tGN)
+var oPN=_mz(z,'button',['ariaLabel',95,'bindtap',1,'class',2,'hoverClass',3],[],e,s,gg)
+var cQN=_n('image')
+_rz(z,cQN,'src',99,e,s,gg)
 _(oPN,cQN)
-_(f9M,oPN)
-}
-f9M.wxXCkey=1
-_(oRL,o8M)
+_(aFN,oPN)
+_(oDN,aFN)
 var oRN=_v()
-_(oRL,oRN)
-var lSN=_oz(z,94,e,s,gg)
+_(oDN,oRN)
+var lSN=_oz(z,101,e,s,gg)
 var aTN=_gd(x[6],lSN,e_,d_)
 if(aTN){
-var tUN=_1z(z,93,e,s,gg) || {}
+var tUN=_1z(z,100,e,s,gg) || {}
 var cur_globalf=gg.f
 oRN.wxXCkey=3
 aTN(tUN,tUN,oRN,gg)
 gg.f=cur_globalf
 }
-else _w(lSN,x[6],56,14)
-a0L.wxXCkey=1
+else _w(lSN,x[6],57,16)
+var lEN=_v()
+_(oDN,lEN)
+if(_oz(z,102,e,s,gg)){lEN.wxVkey=1
+var eVN=_n('view')
+_rz(z,eVN,'class',103,e,s,gg)
+var bWN=_oz(z,104,e,s,gg)
+_(eVN,bWN)
+_(lEN,eVN)
+}
+lEN.wxXCkey=1
+_(oRL,oDN)
+var oXN=_v()
+_(oRL,oXN)
+var xYN=_oz(z,106,e,s,gg)
+var oZN=_gd(x[6],xYN,e_,d_)
+if(oZN){
+var f1N=_1z(z,105,e,s,gg) || {}
+var cur_globalf=gg.f
+oXN.wxXCkey=3
+oZN(f1N,f1N,oXN,gg)
+gg.f=cur_globalf
+}
+else _w(xYN,x[6],60,14)
+oFM.wxXCkey=1
 }
 oRL.wxXCkey=1
 hQL.pop()
@@ -4808,513 +4939,547 @@ e_[x[6]]={f:m4,j:[],i:[],ti:[x[7]],ic:[]}
 d_[x[8]]={}
 var m5=function(e,s,r,gg){
 var z=gz$gwx_6()
-var bWN=e_[x[8]].i
-_ai(bWN,x[1],e_,x[8],1,1)
-var oXN=_v()
-_(r,oXN)
-var xYN=_oz(z,1,e,s,gg)
-var oZN=_gd(x[8],xYN,e_,d_)
-if(oZN){
-var f1N=_1z(z,0,e,s,gg) || {}
-var cur_globalf=gg.f
-oXN.wxXCkey=3
-oZN(f1N,f1N,oXN,gg)
-gg.f=cur_globalf
-}
-else _w(xYN,x[8],2,14)
-var c2N=_mz(z,'view',['class',2,'style',1],[],e,s,gg)
-var h3N=_n('view')
-_rz(z,h3N,'class',4,e,s,gg)
+var h3N=e_[x[8]].i
+_ai(h3N,x[1],e_,x[8],1,1)
 var o4N=_v()
-_(h3N,o4N)
-var c5N=function(l7N,o6N,a8N,gg){
-var e0N=_mz(z,'view',['bindtap',7,'class',1,'data-key',2],[],l7N,o6N,gg)
-var bAO=_oz(z,10,l7N,o6N,gg)
-_(e0N,bAO)
-_(a8N,e0N)
-return a8N
-}
-o4N.wxXCkey=2
-_2z(z,5,c5N,e,s,gg,o4N,'item','index','key')
-_(c2N,h3N)
-_(r,c2N)
-var oBO=_n('view')
-_rz(z,oBO,'class',11,e,s,gg)
-var xCO=_v()
-_(oBO,xCO)
-if(_oz(z,12,e,s,gg)){xCO.wxVkey=1
-var fEO=_n('view')
-_rz(z,fEO,'class',13,e,s,gg)
-var cFO=_n('view')
-_rz(z,cFO,'class',14,e,s,gg)
-var hGO=_oz(z,15,e,s,gg)
-_(cFO,hGO)
-_(fEO,cFO)
-var oHO=_mz(z,'button',['bindtap',16,'class',1],[],e,s,gg)
-var cIO=_oz(z,18,e,s,gg)
-_(oHO,cIO)
-_(fEO,oHO)
-_(xCO,fEO)
-}
-else if(_oz(z,19,e,s,gg)){xCO.wxVkey=2
-var oJO=_n('view')
-_rz(z,oJO,'class',20,e,s,gg)
-var lKO=_oz(z,21,e,s,gg)
-_(oJO,lKO)
-_(xCO,oJO)
-}
-else if(_oz(z,22,e,s,gg)){xCO.wxVkey=3
-var aLO=_n('view')
-_rz(z,aLO,'class',23,e,s,gg)
-var tMO=_n('view')
-_rz(z,tMO,'class',24,e,s,gg)
-var eNO=_oz(z,25,e,s,gg)
-_(tMO,eNO)
-_(aLO,tMO)
-var bOO=_mz(z,'button',['bindtap',26,'class',1,'hoverClass',2],[],e,s,gg)
-var oPO=_oz(z,29,e,s,gg)
-_(bOO,oPO)
-_(aLO,bOO)
-_(xCO,aLO)
-}
-var xQO=_v()
-_(oBO,xQO)
-var oRO=function(cTO,fSO,hUO,gg){
-var cWO=_mz(z,'view',['bindtap',33,'class',1,'data-id',2],[],cTO,fSO,gg)
-var oXO=_n('view')
-_rz(z,oXO,'class',36,cTO,fSO,gg)
-var lYO=_n('text')
-_rz(z,lYO,'class',37,cTO,fSO,gg)
-var aZO=_oz(z,38,cTO,fSO,gg)
-_(lYO,aZO)
-_(oXO,lYO)
-var t1O=_n('view')
-_rz(z,t1O,'class',39,cTO,fSO,gg)
-var e2O=_oz(z,40,cTO,fSO,gg)
-_(t1O,e2O)
-var b3O=_v()
-_(t1O,b3O)
-var o4O=_oz(z,41,cTO,fSO,gg)
-var x5O=_gd(x[8],o4O,e_,d_)
-if(x5O){
-var o6O={}
+_(r,o4N)
+var c5N=_oz(z,1,e,s,gg)
+var o6N=_gd(x[8],c5N,e_,d_)
+if(o6N){
+var l7N=_1z(z,0,e,s,gg) || {}
 var cur_globalf=gg.f
-b3O.wxXCkey=3
-x5O(o6O,o6O,b3O,gg)
+o4N.wxXCkey=3
+o6N(l7N,l7N,o4N,gg)
 gg.f=cur_globalf
 }
-else _w(o4O,x[8],21,63)
-_(oXO,t1O)
+else _w(c5N,x[8],2,14)
+var a8N=_mz(z,'view',['class',2,'style',1],[],e,s,gg)
+var t9N=_n('view')
+_rz(z,t9N,'class',4,e,s,gg)
+var e0N=_v()
+_(t9N,e0N)
+var bAO=function(xCO,oBO,oDO,gg){
+var cFO=_mz(z,'view',['bindtap',7,'class',1,'data-key',2],[],xCO,oBO,gg)
+var hGO=_oz(z,10,xCO,oBO,gg)
+_(cFO,hGO)
+_(oDO,cFO)
+return oDO
+}
+e0N.wxXCkey=2
+_2z(z,5,bAO,e,s,gg,e0N,'item','index','key')
+_(a8N,t9N)
+_(r,a8N)
+var oHO=_n('view')
+_rz(z,oHO,'class',11,e,s,gg)
+var cIO=_v()
+_(oHO,cIO)
+if(_oz(z,12,e,s,gg)){cIO.wxVkey=1
+var lKO=_n('view')
+_rz(z,lKO,'class',13,e,s,gg)
+var aLO=_n('view')
+_rz(z,aLO,'class',14,e,s,gg)
+var tMO=_oz(z,15,e,s,gg)
+_(aLO,tMO)
+_(lKO,aLO)
+var eNO=_mz(z,'button',['bindtap',16,'class',1],[],e,s,gg)
+var bOO=_oz(z,18,e,s,gg)
+_(eNO,bOO)
+_(lKO,eNO)
+_(cIO,lKO)
+}
+else if(_oz(z,19,e,s,gg)){cIO.wxVkey=2
+var oPO=_n('view')
+_rz(z,oPO,'class',20,e,s,gg)
+var xQO=_n('view')
+_rz(z,xQO,'class',21,e,s,gg)
+var oRO=_oz(z,22,e,s,gg)
+_(xQO,oRO)
+_(oPO,xQO)
+var fSO=_mz(z,'button',['bindtap',23,'class',1],[],e,s,gg)
+var cTO=_oz(z,25,e,s,gg)
+_(fSO,cTO)
+_(oPO,fSO)
+_(cIO,oPO)
+}
+else if(_oz(z,26,e,s,gg)){cIO.wxVkey=3
+var hUO=_n('view')
+_rz(z,hUO,'class',27,e,s,gg)
+var oVO=_oz(z,28,e,s,gg)
+_(hUO,oVO)
+_(cIO,hUO)
+}
+else if(_oz(z,29,e,s,gg)){cIO.wxVkey=4
+var cWO=_n('view')
+_rz(z,cWO,'class',30,e,s,gg)
+var oXO=_n('view')
+_rz(z,oXO,'class',31,e,s,gg)
+var lYO=_oz(z,32,e,s,gg)
+_(oXO,lYO)
 _(cWO,oXO)
-var f7O=_v()
-_(cWO,f7O)
-var c8O=function(o0O,h9O,cAP,gg){
-var lCP=_n('view')
-_rz(z,lCP,'class',44,o0O,h9O,gg)
-var aDP=_n('view')
-_rz(z,aDP,'class',45,o0O,h9O,gg)
-var tEP=_mz(z,'image',['mode',46,'src',1],[],o0O,h9O,gg)
-_(aDP,tEP)
-_(lCP,aDP)
-var eFP=_n('view')
-_rz(z,eFP,'class',48,o0O,h9O,gg)
-var bGP=_n('view')
-_rz(z,bGP,'class',49,o0O,h9O,gg)
-var oHP=_oz(z,50,o0O,h9O,gg)
-_(bGP,oHP)
-_(eFP,bGP)
-var xIP=_n('view')
-_rz(z,xIP,'class',51,o0O,h9O,gg)
-var oJP=_oz(z,52,o0O,h9O,gg)
-_(xIP,oJP)
-_(eFP,xIP)
-_(lCP,eFP)
-var fKP=_n('text')
-_rz(z,fKP,'class',53,o0O,h9O,gg)
-var cLP=_oz(z,54,o0O,h9O,gg)
-_(fKP,cLP)
-_(lCP,fKP)
-_(cAP,lCP)
-return cAP
+var aZO=_mz(z,'button',['bindtap',33,'class',1,'hoverClass',2],[],e,s,gg)
+var t1O=_oz(z,36,e,s,gg)
+_(aZO,t1O)
+_(cWO,aZO)
+_(cIO,cWO)
 }
-f7O.wxXCkey=2
-_2z(z,42,c8O,cTO,fSO,gg,f7O,'item','index','id')
-var hMP=_n('view')
-_rz(z,hMP,'class',55,cTO,fSO,gg)
-var oNP=_n('image')
-_rz(z,oNP,'src',56,cTO,fSO,gg)
-_(hMP,oNP)
-var cOP=_n('text')
-_rz(z,cOP,'class',57,cTO,fSO,gg)
-var oPP=_oz(z,58,cTO,fSO,gg)
+var e2O=_v()
+_(oHO,e2O)
+var b3O=function(x5O,o4O,o6O,gg){
+var c8O=_mz(z,'view',['bindtap',40,'class',1,'data-id',2],[],x5O,o4O,gg)
+var h9O=_n('view')
+_rz(z,h9O,'class',43,x5O,o4O,gg)
+var o0O=_n('text')
+_rz(z,o0O,'class',44,x5O,o4O,gg)
+var cAP=_oz(z,45,x5O,o4O,gg)
+_(o0O,cAP)
+_(h9O,o0O)
+var oBP=_n('view')
+_rz(z,oBP,'class',46,x5O,o4O,gg)
+var lCP=_oz(z,47,x5O,o4O,gg)
+_(oBP,lCP)
+var aDP=_v()
+_(oBP,aDP)
+var tEP=_oz(z,48,x5O,o4O,gg)
+var eFP=_gd(x[8],tEP,e_,d_)
+if(eFP){
+var bGP={}
+var cur_globalf=gg.f
+aDP.wxXCkey=3
+eFP(bGP,bGP,aDP,gg)
+gg.f=cur_globalf
+}
+else _w(tEP,x[8],25,63)
+_(h9O,oBP)
+_(c8O,h9O)
+var oHP=_v()
+_(c8O,oHP)
+var xIP=function(fKP,oJP,cLP,gg){
+var oNP=_n('view')
+_rz(z,oNP,'class',51,fKP,oJP,gg)
+var cOP=_n('view')
+_rz(z,cOP,'class',52,fKP,oJP,gg)
+var oPP=_mz(z,'image',['mode',53,'src',1],[],fKP,oJP,gg)
 _(cOP,oPP)
-_(hMP,cOP)
-_(cWO,hMP)
+_(oNP,cOP)
 var lQP=_n('view')
-_rz(z,lQP,'class',59,cTO,fSO,gg)
-var tSP=_n('view')
-_rz(z,tSP,'class',60,cTO,fSO,gg)
-var eTP=_n('text')
-_rz(z,eTP,'class',61,cTO,fSO,gg)
-var bUP=_oz(z,62,cTO,fSO,gg)
-_(eTP,bUP)
-_(tSP,eTP)
-var oVP=_n('text')
-_rz(z,oVP,'class',63,cTO,fSO,gg)
-var xWP=_oz(z,64,cTO,fSO,gg)
-_(oVP,xWP)
-_(tSP,oVP)
-_(lQP,tSP)
-var aRP=_v()
+_rz(z,lQP,'class',55,fKP,oJP,gg)
+var aRP=_n('view')
+_rz(z,aRP,'class',56,fKP,oJP,gg)
+var tSP=_oz(z,57,fKP,oJP,gg)
+_(aRP,tSP)
 _(lQP,aRP)
-if(_oz(z,65,cTO,fSO,gg)){aRP.wxVkey=1
-var oXP=_mz(z,'button',['catchtap',66,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],cTO,fSO,gg)
-var fYP=_oz(z,71,cTO,fSO,gg)
+var eTP=_n('view')
+_rz(z,eTP,'class',58,fKP,oJP,gg)
+var bUP=_oz(z,59,fKP,oJP,gg)
+_(eTP,bUP)
+_(lQP,eTP)
+_(oNP,lQP)
+var oVP=_n('text')
+_rz(z,oVP,'class',60,fKP,oJP,gg)
+var xWP=_oz(z,61,fKP,oJP,gg)
+_(oVP,xWP)
+_(oNP,oVP)
+_(cLP,oNP)
+return cLP
+}
+oHP.wxXCkey=2
+_2z(z,49,xIP,x5O,o4O,gg,oHP,'item','index','id')
+var oXP=_n('view')
+_rz(z,oXP,'class',62,x5O,o4O,gg)
+var fYP=_n('image')
+_rz(z,fYP,'src',63,x5O,o4O,gg)
 _(oXP,fYP)
-_(aRP,oXP)
-}
-else{aRP.wxVkey=2
-var cZP=_mz(z,'button',['catchtap',72,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],cTO,fSO,gg)
-var h1P=_oz(z,77,cTO,fSO,gg)
+var cZP=_n('text')
+_rz(z,cZP,'class',64,x5O,o4O,gg)
+var h1P=_oz(z,65,x5O,o4O,gg)
 _(cZP,h1P)
-_(aRP,cZP)
-}
-aRP.wxXCkey=1
-_(cWO,lQP)
-_(hUO,cWO)
-return hUO
-}
-xQO.wxXCkey=2
-_2z(z,31,oRO,e,s,gg,xQO,'order','index','id')
-var oDO=_v()
-_(oBO,oDO)
-if(_oz(z,78,e,s,gg)){oDO.wxVkey=1
-var o2P=_mz(z,'button',['bindtap',79,'class',1],[],e,s,gg)
-var c3P=_oz(z,81,e,s,gg)
+_(oXP,cZP)
+_(c8O,oXP)
+var o2P=_n('view')
+_rz(z,o2P,'class',66,x5O,o4O,gg)
+var o4P=_n('view')
+_rz(z,o4P,'class',67,x5O,o4O,gg)
+var l5P=_n('text')
+_rz(z,l5P,'class',68,x5O,o4O,gg)
+var a6P=_oz(z,69,x5O,o4O,gg)
+_(l5P,a6P)
+_(o4P,l5P)
+var t7P=_n('text')
+_rz(z,t7P,'class',70,x5O,o4O,gg)
+var e8P=_oz(z,71,x5O,o4O,gg)
+_(t7P,e8P)
+_(o4P,t7P)
+_(o2P,o4P)
+var c3P=_v()
 _(o2P,c3P)
-_(oDO,o2P)
+if(_oz(z,72,x5O,o4O,gg)){c3P.wxVkey=1
+var b9P=_mz(z,'button',['catchtap',73,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],x5O,o4O,gg)
+var o0P=_oz(z,78,x5O,o4O,gg)
+_(b9P,o0P)
+_(c3P,b9P)
 }
-xCO.wxXCkey=1
-oDO.wxXCkey=1
-_(r,oBO)
-bWN.pop()
+else{c3P.wxVkey=2
+var xAQ=_mz(z,'button',['catchtap',79,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],x5O,o4O,gg)
+var oBQ=_oz(z,84,x5O,o4O,gg)
+_(xAQ,oBQ)
+_(c3P,xAQ)
+}
+c3P.wxXCkey=1
+_(c8O,o2P)
+_(o6O,c8O)
+return o6O
+}
+e2O.wxXCkey=2
+_2z(z,38,b3O,e,s,gg,e2O,'order','index','id')
+var oJO=_v()
+_(oHO,oJO)
+if(_oz(z,85,e,s,gg)){oJO.wxVkey=1
+var fCQ=_mz(z,'button',['bindtap',86,'class',1],[],e,s,gg)
+var cDQ=_oz(z,88,e,s,gg)
+_(fCQ,cDQ)
+_(oJO,fCQ)
+}
+cIO.wxXCkey=1
+oJO.wxXCkey=1
+_(r,oHO)
+h3N.pop()
 return r
 }
 e_[x[8]]={f:m5,j:[],i:[],ti:[x[1]],ic:[]}
 d_[x[9]]={}
 var m6=function(e,s,r,gg){
 var z=gz$gwx_7()
-var l5P=e_[x[9]].i
-var t7P=_n('page-meta')
-_rz(z,t7P,'pageStyle',0,e,s,gg)
-_(r,t7P)
-_ai(l5P,x[1],e_,x[9],2,2)
-var e8P=_v()
-_(r,e8P)
-var b9P=_oz(z,2,e,s,gg)
-var o0P=_gd(x[9],b9P,e_,d_)
-if(o0P){
-var xAQ=_1z(z,1,e,s,gg) || {}
+var oFQ=e_[x[9]].i
+var oHQ=_n('page-meta')
+_rz(z,oHQ,'pageStyle',0,e,s,gg)
+_(r,oHQ)
+_ai(oFQ,x[1],e_,x[9],2,2)
+var lIQ=_v()
+_(r,lIQ)
+var aJQ=_oz(z,2,e,s,gg)
+var tKQ=_gd(x[9],aJQ,e_,d_)
+if(tKQ){
+var eLQ=_1z(z,1,e,s,gg) || {}
 var cur_globalf=gg.f
-e8P.wxXCkey=3
-o0P(xAQ,xAQ,e8P,gg)
+lIQ.wxXCkey=3
+tKQ(eLQ,eLQ,lIQ,gg)
 gg.f=cur_globalf
 }
-else _w(b9P,x[9],3,14)
-var oBQ=_n('view')
-_rz(z,oBQ,'class',3,e,s,gg)
-var cDQ=_n('view')
-_rz(z,cDQ,'class',4,e,s,gg)
-var hEQ=_n('view')
-_rz(z,hEQ,'class',5,e,s,gg)
-var oFQ=_oz(z,6,e,s,gg)
-_(hEQ,oFQ)
-_(cDQ,hEQ)
-var cGQ=_n('view')
-_rz(z,cGQ,'class',7,e,s,gg)
-var oHQ=_n('view')
-_rz(z,oHQ,'class',8,e,s,gg)
-var lIQ=_oz(z,9,e,s,gg)
-_(oHQ,lIQ)
-_(cGQ,oHQ)
-var aJQ=_n('view')
-_rz(z,aJQ,'class',10,e,s,gg)
-var tKQ=_oz(z,11,e,s,gg)
-_(aJQ,tKQ)
-_(cGQ,aJQ)
-_(cDQ,cGQ)
-_(oBQ,cDQ)
-var eLQ=_n('view')
-_rz(z,eLQ,'class',12,e,s,gg)
-var bMQ=_mz(z,'view',['bindtap',13,'class',1,'hoverClass',2],[],e,s,gg)
-var oNQ=_mz(z,'image',['class',16,'src',1],[],e,s,gg)
-_(bMQ,oNQ)
-var xOQ=_n('text')
-_rz(z,xOQ,'class',18,e,s,gg)
-var oPQ=_oz(z,19,e,s,gg)
-_(xOQ,oPQ)
-_(bMQ,xOQ)
-var fQQ=_n('text')
-_rz(z,fQQ,'class',20,e,s,gg)
-var cRQ=_oz(z,21,e,s,gg)
+else _w(aJQ,x[9],3,14)
+var bMQ=_n('view')
+_rz(z,bMQ,'class',3,e,s,gg)
+var oPQ=_n('view')
+_rz(z,oPQ,'class',4,e,s,gg)
+var fQQ=_n('view')
+_rz(z,fQQ,'class',5,e,s,gg)
+var cRQ=_oz(z,6,e,s,gg)
 _(fQQ,cRQ)
-_(bMQ,fQQ)
-var hSQ=_v()
-_(bMQ,hSQ)
-var oTQ=_oz(z,22,e,s,gg)
-var cUQ=_gd(x[9],oTQ,e_,d_)
-if(cUQ){
-var oVQ={}
-var cur_globalf=gg.f
-hSQ.wxXCkey=3
-cUQ(oVQ,oVQ,hSQ,gg)
-gg.f=cur_globalf
-}
-else _w(oTQ,x[9],17,20)
-_(eLQ,bMQ)
-var lWQ=_mz(z,'view',['bindtap',23,'class',1,'hoverClass',2],[],e,s,gg)
-var aXQ=_mz(z,'image',['class',26,'src',1],[],e,s,gg)
-_(lWQ,aXQ)
-var tYQ=_n('text')
-_rz(z,tYQ,'class',28,e,s,gg)
-var eZQ=_oz(z,29,e,s,gg)
+_(oPQ,fQQ)
+var hSQ=_n('view')
+_rz(z,hSQ,'class',7,e,s,gg)
+var oTQ=_n('view')
+_rz(z,oTQ,'class',8,e,s,gg)
+var cUQ=_oz(z,9,e,s,gg)
+_(oTQ,cUQ)
+_(hSQ,oTQ)
+var oVQ=_n('view')
+_rz(z,oVQ,'class',10,e,s,gg)
+var lWQ=_oz(z,11,e,s,gg)
+_(oVQ,lWQ)
+_(hSQ,oVQ)
+_(oPQ,hSQ)
+_(bMQ,oPQ)
+var oNQ=_v()
+_(bMQ,oNQ)
+if(_oz(z,12,e,s,gg)){oNQ.wxVkey=1
+var aXQ=_n('view')
+_rz(z,aXQ,'class',13,e,s,gg)
+var tYQ=_mz(z,'view',['bindtap',14,'class',1,'hoverClass',2],[],e,s,gg)
+var eZQ=_mz(z,'image',['class',17,'src',1],[],e,s,gg)
 _(tYQ,eZQ)
-_(lWQ,tYQ)
 var b1Q=_n('text')
-_rz(z,b1Q,'class',30,e,s,gg)
-var o2Q=_oz(z,31,e,s,gg)
+_rz(z,b1Q,'class',19,e,s,gg)
+var o2Q=_oz(z,20,e,s,gg)
 _(b1Q,o2Q)
-_(lWQ,b1Q)
-var x3Q=_v()
-_(lWQ,x3Q)
-var o4Q=_oz(z,32,e,s,gg)
-var f5Q=_gd(x[9],o4Q,e_,d_)
-if(f5Q){
-var c6Q={}
+_(tYQ,b1Q)
+var x3Q=_n('text')
+_rz(z,x3Q,'class',21,e,s,gg)
+var o4Q=_oz(z,22,e,s,gg)
+_(x3Q,o4Q)
+_(tYQ,x3Q)
+var f5Q=_v()
+_(tYQ,f5Q)
+var c6Q=_oz(z,23,e,s,gg)
+var h7Q=_gd(x[9],c6Q,e_,d_)
+if(h7Q){
+var o8Q={}
 var cur_globalf=gg.f
-x3Q.wxXCkey=3
-f5Q(c6Q,c6Q,x3Q,gg)
+f5Q.wxXCkey=3
+h7Q(o8Q,o8Q,f5Q,gg)
 gg.f=cur_globalf
 }
-else _w(o4Q,x[9],23,20)
-_(eLQ,lWQ)
-_(oBQ,eLQ)
-var h7Q=_n('view')
-_rz(z,h7Q,'class',33,e,s,gg)
-var o8Q=_v()
-_(h7Q,o8Q)
-var c9Q=function(lAR,o0Q,aBR,gg){
-var eDR=_mz(z,'view',['bindtap',36,'class',1,'data-id',2,'hoverClass',3],[],lAR,o0Q,gg)
-var bER=_mz(z,'image',['class',40,'src',1],[],lAR,o0Q,gg)
-_(eDR,bER)
-var oFR=_n('text')
-_rz(z,oFR,'class',42,lAR,o0Q,gg)
-var xGR=_oz(z,43,lAR,o0Q,gg)
-_(oFR,xGR)
-_(eDR,oFR)
-var oHR=_v()
-_(eDR,oHR)
-var fIR=_oz(z,44,lAR,o0Q,gg)
-var cJR=_gd(x[9],fIR,e_,d_)
-if(cJR){
-var hKR={}
+else _w(c6Q,x[9],17,20)
+_(aXQ,tYQ)
+var c9Q=_mz(z,'view',['bindtap',24,'class',1,'hoverClass',2],[],e,s,gg)
+var o0Q=_mz(z,'image',['class',27,'src',1],[],e,s,gg)
+_(c9Q,o0Q)
+var lAR=_n('text')
+_rz(z,lAR,'class',29,e,s,gg)
+var aBR=_oz(z,30,e,s,gg)
+_(lAR,aBR)
+_(c9Q,lAR)
+var tCR=_n('text')
+_rz(z,tCR,'class',31,e,s,gg)
+var eDR=_oz(z,32,e,s,gg)
+_(tCR,eDR)
+_(c9Q,tCR)
+var bER=_v()
+_(c9Q,bER)
+var oFR=_oz(z,33,e,s,gg)
+var xGR=_gd(x[9],oFR,e_,d_)
+if(xGR){
+var oHR={}
 var cur_globalf=gg.f
-oHR.wxXCkey=3
-cJR(hKR,hKR,oHR,gg)
+bER.wxXCkey=3
+xGR(oHR,oHR,bER,gg)
 gg.f=cur_globalf
 }
-else _w(fIR,x[9],30,20)
-_(aBR,eDR)
-return aBR
+else _w(oFR,x[9],23,20)
+_(aXQ,c9Q)
+_(oNQ,aXQ)
 }
-o8Q.wxXCkey=2
-_2z(z,34,c9Q,e,s,gg,o8Q,'item','index','id')
-_(oBQ,h7Q)
-var fCQ=_v()
-_(oBQ,fCQ)
-if(_oz(z,45,e,s,gg)){fCQ.wxVkey=1
-var oLR=_n('view')
-_rz(z,oLR,'class',46,e,s,gg)
-var cMR=_n('view')
-_rz(z,cMR,'class',47,e,s,gg)
-var oNR=_n('text')
-var lOR=_oz(z,48,e,s,gg)
-_(oNR,lOR)
-_(cMR,oNR)
-var aPR=_mz(z,'switch',['bindchange',49,'checked',1,'color',2,'disabled',3],[],e,s,gg)
-_(cMR,aPR)
-_(oLR,cMR)
-_(fCQ,oLR)
-}
-var tQR=_n('view')
-_rz(z,tQR,'class',53,e,s,gg)
-var eRR=_oz(z,54,e,s,gg)
-_(tQR,eRR)
-_(oBQ,tQR)
-fCQ.wxXCkey=1
-_(r,oBQ)
-var a6P=_v()
-_(r,a6P)
-if(_oz(z,55,e,s,gg)){a6P.wxVkey=1
-var bSR=_n('view')
-_rz(z,bSR,'class',56,e,s,gg)
-var oTR=_mz(z,'view',['catchtap',57,'catchtouchmove',1,'class',2],[],e,s,gg)
-_(bSR,oTR)
-var xUR=_mz(z,'view',['class',60,'style',1],[],e,s,gg)
-var oVR=_v()
-_(xUR,oVR)
-var fWR=_oz(z,63,e,s,gg)
-var cXR=_gd(x[9],fWR,e_,d_)
-if(cXR){
-var hYR=_1z(z,62,e,s,gg) || {}
+var fIR=_n('view')
+_rz(z,fIR,'class',34,e,s,gg)
+var cJR=_v()
+_(fIR,cJR)
+var hKR=function(cMR,oLR,oNR,gg){
+var aPR=_mz(z,'view',['bindtap',37,'class',1,'data-id',2,'hoverClass',3],[],cMR,oLR,gg)
+var tQR=_mz(z,'image',['class',41,'src',1],[],cMR,oLR,gg)
+_(aPR,tQR)
+var eRR=_n('text')
+_rz(z,eRR,'class',43,cMR,oLR,gg)
+var bSR=_oz(z,44,cMR,oLR,gg)
+_(eRR,bSR)
+_(aPR,eRR)
+var oTR=_v()
+_(aPR,oTR)
+var xUR=_oz(z,45,cMR,oLR,gg)
+var oVR=_gd(x[9],xUR,e_,d_)
+if(oVR){
+var fWR={}
 var cur_globalf=gg.f
-oVR.wxXCkey=3
-cXR(hYR,hYR,oVR,gg)
+oTR.wxXCkey=3
+oVR(fWR,fWR,oTR,gg)
 gg.f=cur_globalf
 }
-else _w(fWR,x[9],45,18)
-var oZR=_mz(z,'scroll-view',['class',64,'scrollY',1],[],e,s,gg)
-var c1R=_v()
+else _w(xUR,x[9],30,20)
+_(oNR,aPR)
+return oNR
+}
+cJR.wxXCkey=2
+_2z(z,35,hKR,e,s,gg,cJR,'item','index','id')
+_(bMQ,fIR)
+var xOQ=_v()
+_(bMQ,xOQ)
+if(_oz(z,46,e,s,gg)){xOQ.wxVkey=1
+var cXR=_n('view')
+_rz(z,cXR,'class',47,e,s,gg)
+var hYR=_mz(z,'view',['bindtap',48,'class',1,'hoverClass',2],[],e,s,gg)
+var oZR=_n('text')
+_rz(z,oZR,'class',51,e,s,gg)
+var c1R=_oz(z,52,e,s,gg)
 _(oZR,c1R)
-var o2R=function(a4R,l3R,t5R,gg){
-var b7R=_n('view')
-_rz(z,b7R,'class',68,a4R,l3R,gg)
-var o8R=_oz(z,69,a4R,l3R,gg)
-_(b7R,o8R)
-_(t5R,b7R)
-return t5R
+_(hYR,oZR)
+var o2R=_n('text')
+_rz(z,o2R,'class',53,e,s,gg)
+var l3R=_oz(z,54,e,s,gg)
+_(o2R,l3R)
+_(hYR,o2R)
+var a4R=_v()
+_(hYR,a4R)
+var t5R=_oz(z,55,e,s,gg)
+var e6R=_gd(x[9],t5R,e_,d_)
+if(e6R){
+var b7R={}
+var cur_globalf=gg.f
+a4R.wxXCkey=3
+e6R(b7R,b7R,a4R,gg)
+gg.f=cur_globalf
 }
-c1R.wxXCkey=2
-_2z(z,66,o2R,e,s,gg,c1R,'item','index','*this')
-_(xUR,oZR)
-var x9R=_mz(z,'button',['bindtap',70,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
-var o0R=_oz(z,74,e,s,gg)
-_(x9R,o0R)
-_(xUR,x9R)
-_(bSR,xUR)
-_(a6P,bSR)
+else _w(t5R,x[9],37,20)
+_(cXR,hYR)
+_(xOQ,cXR)
 }
-a6P.wxXCkey=1
-l5P.pop()
+var o8R=_n('view')
+_rz(z,o8R,'class',56,e,s,gg)
+var x9R=_oz(z,57,e,s,gg)
+_(o8R,x9R)
+_(bMQ,o8R)
+oNQ.wxXCkey=1
+xOQ.wxXCkey=1
+_(r,bMQ)
+var cGQ=_v()
+_(r,cGQ)
+if(_oz(z,58,e,s,gg)){cGQ.wxVkey=1
+var o0R=_n('view')
+_rz(z,o0R,'class',59,e,s,gg)
+var fAS=_mz(z,'view',['catchtap',60,'catchtouchmove',1,'class',2],[],e,s,gg)
+_(o0R,fAS)
+var cBS=_mz(z,'view',['class',63,'style',1],[],e,s,gg)
+var hCS=_v()
+_(cBS,hCS)
+var oDS=_oz(z,66,e,s,gg)
+var cES=_gd(x[9],oDS,e_,d_)
+if(cES){
+var oFS=_1z(z,65,e,s,gg) || {}
+var cur_globalf=gg.f
+hCS.wxXCkey=3
+cES(oFS,oFS,hCS,gg)
+gg.f=cur_globalf
+}
+else _w(oDS,x[9],46,18)
+var lGS=_mz(z,'scroll-view',['class',67,'scrollY',1],[],e,s,gg)
+var aHS=_v()
+_(lGS,aHS)
+var tIS=function(bKS,eJS,oLS,gg){
+var oNS=_n('view')
+_rz(z,oNS,'class',71,bKS,eJS,gg)
+var fOS=_oz(z,72,bKS,eJS,gg)
+_(oNS,fOS)
+_(oLS,oNS)
+return oLS
+}
+aHS.wxXCkey=2
+_2z(z,69,tIS,e,s,gg,aHS,'item','index','*this')
+_(cBS,lGS)
+var cPS=_mz(z,'button',['bindtap',73,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
+var hQS=_oz(z,77,e,s,gg)
+_(cPS,hQS)
+_(cBS,cPS)
+_(o0R,cBS)
+_(cGQ,o0R)
+}
+cGQ.wxXCkey=1
+oFQ.pop()
 return r
 }
 e_[x[9]]={f:m6,j:[],i:[],ti:[x[1]],ic:[]}
 d_[x[10]]={}
 var m7=function(e,s,r,gg){
 var z=gz$gwx_8()
-var cBS=e_[x[10]].i
-var cES=_n('page-meta')
-_rz(z,cES,'pageStyle',0,e,s,gg)
-_(r,cES)
-_ai(cBS,x[1],e_,x[10],2,2)
-_ai(cBS,x[7],e_,x[10],3,2)
-var oFS=_v()
-_(r,oFS)
-var lGS=_oz(z,2,e,s,gg)
-var aHS=_gd(x[10],lGS,e_,d_)
-if(aHS){
-var tIS=_1z(z,1,e,s,gg) || {}
+var cSS=e_[x[10]].i
+var aVS=_n('page-meta')
+_rz(z,aVS,'pageStyle',0,e,s,gg)
+_(r,aVS)
+_ai(cSS,x[1],e_,x[10],2,2)
+_ai(cSS,x[7],e_,x[10],3,2)
+var tWS=_v()
+_(r,tWS)
+var eXS=_oz(z,2,e,s,gg)
+var bYS=_gd(x[10],eXS,e_,d_)
+if(bYS){
+var oZS=_1z(z,1,e,s,gg) || {}
 var cur_globalf=gg.f
-oFS.wxXCkey=3
-aHS(tIS,tIS,oFS,gg)
+tWS.wxXCkey=3
+bYS(oZS,oZS,tWS,gg)
 gg.f=cur_globalf
 }
-else _w(lGS,x[10],4,14)
-var eJS=_n('view')
-_rz(z,eJS,'class',3,e,s,gg)
-var oLS=_mz(z,'image',['class',4,'src',1],[],e,s,gg)
-_(eJS,oLS)
-var xMS=_mz(z,'input',['bindblur',6,'bindinput',1,'class',2,'confirmType',3,'focus',4,'maxlength',5,'placeholder',6,'value',7],[],e,s,gg)
-_(eJS,xMS)
-var bKS=_v()
-_(eJS,bKS)
-if(_oz(z,14,e,s,gg)){bKS.wxVkey=1
-var oNS=_mz(z,'button',['ariaLabel',15,'bindtap',1,'class',2],[],e,s,gg)
-var fOS=_n('image')
-_rz(z,fOS,'src',18,e,s,gg)
-_(oNS,fOS)
-_(bKS,oNS)
-}
-bKS.wxXCkey=1
-_(r,eJS)
-var hCS=_v()
-_(r,hCS)
-if(_oz(z,19,e,s,gg)){hCS.wxVkey=1
-var cPS=_n('view')
-_rz(z,cPS,'class',20,e,s,gg)
-var hQS=_n('view')
-_rz(z,hQS,'class',21,e,s,gg)
-var oRS=_oz(z,22,e,s,gg)
-_(hQS,oRS)
-_(cPS,hQS)
-var cSS=_n('view')
-_rz(z,cSS,'class',23,e,s,gg)
-var oTS=_v()
-_(cSS,oTS)
-var lUS=function(tWS,aVS,eXS,gg){
-var oZS=_mz(z,'view',['bindtap',26,'class',1,'data-word',2,'hoverClass',3],[],tWS,aVS,gg)
-var x1S=_oz(z,30,tWS,aVS,gg)
-_(oZS,x1S)
-_(eXS,oZS)
-return eXS
-}
-oTS.wxXCkey=2
-_2z(z,24,lUS,e,s,gg,oTS,'item','index','*this')
-_(cPS,cSS)
-_(hCS,cPS)
-}
-else if(_oz(z,31,e,s,gg)){hCS.wxVkey=2
-var o2S=_n('view')
-_rz(z,o2S,'class',32,e,s,gg)
-var f3S=_n('view')
-_rz(z,f3S,'class',33,e,s,gg)
-var c4S=_oz(z,34,e,s,gg)
-_(f3S,c4S)
-_(o2S,f3S)
-var h5S=_n('view')
-_rz(z,h5S,'class',35,e,s,gg)
-var o6S=_oz(z,36,e,s,gg)
+else _w(eXS,x[10],4,14)
+var x1S=_n('view')
+_rz(z,x1S,'class',3,e,s,gg)
+var f3S=_mz(z,'image',['class',4,'src',1],[],e,s,gg)
+_(x1S,f3S)
+var c4S=_mz(z,'input',['bindblur',6,'bindinput',1,'class',2,'confirmType',3,'focus',4,'maxlength',5,'placeholder',6,'value',7],[],e,s,gg)
+_(x1S,c4S)
+var o2S=_v()
+_(x1S,o2S)
+if(_oz(z,14,e,s,gg)){o2S.wxVkey=1
+var h5S=_mz(z,'button',['ariaLabel',15,'bindtap',1,'class',2],[],e,s,gg)
+var o6S=_n('image')
+_rz(z,o6S,'src',18,e,s,gg)
 _(h5S,o6S)
 _(o2S,h5S)
-_(hCS,o2S)
 }
-else{hCS.wxVkey=3
-var c7S=_v()
-_(hCS,c7S)
-var o8S=_oz(z,38,e,s,gg)
-var l9S=_gd(x[10],o8S,e_,d_)
-if(l9S){
-var a0S=_1z(z,37,e,s,gg) || {}
+o2S.wxXCkey=1
+_(r,x1S)
+var oTS=_v()
+_(r,oTS)
+if(_oz(z,19,e,s,gg)){oTS.wxVkey=1
+var c7S=_n('view')
+_rz(z,c7S,'class',20,e,s,gg)
+var o8S=_n('view')
+_rz(z,o8S,'class',21,e,s,gg)
+var l9S=_oz(z,22,e,s,gg)
+_(o8S,l9S)
+_(c7S,o8S)
+var a0S=_n('view')
+_rz(z,a0S,'class',23,e,s,gg)
+var tAT=_v()
+_(a0S,tAT)
+var eBT=function(oDT,bCT,xET,gg){
+var fGT=_mz(z,'view',['bindtap',26,'class',1,'data-word',2,'hoverClass',3],[],oDT,bCT,gg)
+var cHT=_oz(z,30,oDT,bCT,gg)
+_(fGT,cHT)
+_(xET,fGT)
+return xET
+}
+tAT.wxXCkey=2
+_2z(z,24,eBT,e,s,gg,tAT,'item','index','*this')
+_(c7S,a0S)
+_(oTS,c7S)
+}
+else if(_oz(z,31,e,s,gg)){oTS.wxVkey=2
+var hIT=_n('view')
+_rz(z,hIT,'class',32,e,s,gg)
+var oJT=_n('view')
+_rz(z,oJT,'class',33,e,s,gg)
+var cKT=_oz(z,34,e,s,gg)
+_(oJT,cKT)
+_(hIT,oJT)
+var oLT=_n('view')
+_rz(z,oLT,'class',35,e,s,gg)
+var lMT=_oz(z,36,e,s,gg)
+_(oLT,lMT)
+_(hIT,oLT)
+_(oTS,hIT)
+}
+else{oTS.wxVkey=3
+var aNT=_v()
+_(oTS,aNT)
+var tOT=_oz(z,38,e,s,gg)
+var ePT=_gd(x[10],tOT,e_,d_)
+if(ePT){
+var bQT=_1z(z,37,e,s,gg) || {}
 var cur_globalf=gg.f
-c7S.wxXCkey=3
-l9S(a0S,a0S,c7S,gg)
+aNT.wxXCkey=3
+ePT(bQT,bQT,aNT,gg)
 gg.f=cur_globalf
 }
-else _w(o8S,x[10],22,22)
+else _w(tOT,x[10],22,22)
 }
-var oDS=_v()
-_(r,oDS)
-if(_oz(z,39,e,s,gg)){oDS.wxVkey=1
-var tAT=_n('view')
-_rz(z,tAT,'class',40,e,s,gg)
-_(oDS,tAT)
+var lUS=_v()
+_(r,lUS)
+if(_oz(z,39,e,s,gg)){lUS.wxVkey=1
+var oRT=_n('view')
+_rz(z,oRT,'class',40,e,s,gg)
+_(lUS,oRT)
 }
-var eBT=_v()
-_(r,eBT)
-var bCT=_oz(z,42,e,s,gg)
-var oDT=_gd(x[10],bCT,e_,d_)
-if(oDT){
-var xET=_1z(z,41,e,s,gg) || {}
+var xST=_v()
+_(r,xST)
+var oTT=_oz(z,42,e,s,gg)
+var fUT=_gd(x[10],oTT,e_,d_)
+if(fUT){
+var cVT=_1z(z,41,e,s,gg) || {}
 var cur_globalf=gg.f
-eBT.wxXCkey=3
-oDT(xET,xET,eBT,gg)
+xST.wxXCkey=3
+fUT(cVT,cVT,xST,gg)
 gg.f=cur_globalf
 }
-else _w(bCT,x[10],24,14)
-hCS.wxXCkey=1
-oDS.wxXCkey=1
-cBS.pop()
-cBS.pop()
+else _w(oTT,x[10],24,14)
+oTS.wxXCkey=1
+lUS.wxXCkey=1
+cSS.pop()
+cSS.pop()
 return r
 }
 e_[x[10]]={f:m7,j:[],i:[],ti:[x[1],x[7]],ic:[]}
@@ -5595,54 +5760,59 @@ var oD=function(cF,fE,hG,gg){
 var cI=_mz(z,'view',['bindtap',4,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],cF,fE,gg)
 var oJ=_n('view')
 _rz(z,oJ,'class',9,cF,fE,gg)
-var lK=_mz(z,'image',['mode',10,'src',1],[],cF,fE,gg)
+var lK=_mz(z,'image',['binderror',10,'data-id',1,'mode',2,'src',3],[],cF,fE,gg)
 _(oJ,lK)
 _(cI,oJ)
 var aL=_n('view')
-_rz(z,aL,'class',12,cF,fE,gg)
+_rz(z,aL,'class',14,cF,fE,gg)
 var tM=_n('view')
-_rz(z,tM,'class',13,cF,fE,gg)
-var eN=_oz(z,14,cF,fE,gg)
+_rz(z,tM,'class',15,cF,fE,gg)
+var eN=_oz(z,16,cF,fE,gg)
 _(tM,eN)
 _(aL,tM)
 var bO=_n('view')
-_rz(z,bO,'class',15,cF,fE,gg)
-var oP=_oz(z,16,cF,fE,gg)
+_rz(z,bO,'class',17,cF,fE,gg)
+var oP=_oz(z,18,cF,fE,gg)
 _(bO,oP)
 var xQ=_n('text')
-_rz(z,xQ,'class',17,cF,fE,gg)
-var oR=_oz(z,18,cF,fE,gg)
+_rz(z,xQ,'class',19,cF,fE,gg)
+var oR=_oz(z,20,cF,fE,gg)
 _(xQ,oR)
 _(bO,xQ)
-var fS=_oz(z,19,cF,fE,gg)
+var fS=_oz(z,21,cF,fE,gg)
 _(bO,fS)
 _(aL,bO)
 var cT=_n('view')
-_rz(z,cT,'class',20,cF,fE,gg)
+_rz(z,cT,'class',22,cF,fE,gg)
+var oV=_v()
+_(cT,oV)
+var cW=_oz(z,24,cF,fE,gg)
+var oX=_gd(x[13],cW,e_,d_)
+if(oX){
+var lY=_1z(z,23,cF,fE,gg) || {}
+var cur_globalf=gg.f
+oV.wxXCkey=3
+oX(lY,lY,oV,gg)
+gg.f=cur_globalf
+}
+else _w(cW,x[13],12,24)
 var hU=_v()
 _(cT,hU)
-var oV=_oz(z,22,cF,fE,gg)
-var cW=_gd(x[13],oV,e_,d_)
-if(cW){
-var oX=_1z(z,21,cF,fE,gg) || {}
+if(_oz(z,25,cF,fE,gg)){hU.wxVkey=1
+var aZ=_v()
+_(hU,aZ)
+var t1=_oz(z,27,cF,fE,gg)
+var e2=_gd(x[13],t1,e_,d_)
+if(e2){
+var b3=_1z(z,26,cF,fE,gg) || {}
 var cur_globalf=gg.f
-hU.wxXCkey=3
-cW(oX,oX,hU,gg)
+aZ.wxXCkey=3
+e2(b3,b3,aZ,gg)
 gg.f=cur_globalf
 }
-else _w(oV,x[13],12,24)
-var lY=_v()
-_(cT,lY)
-var aZ=_oz(z,24,cF,fE,gg)
-var t1=_gd(x[13],aZ,e_,d_)
-if(t1){
-var e2=_1z(z,23,cF,fE,gg) || {}
-var cur_globalf=gg.f
-lY.wxXCkey=3
-t1(e2,e2,lY,gg)
-gg.f=cur_globalf
+else _w(t1,x[13],13,49)
 }
-else _w(aZ,x[13],13,24)
+hU.wxXCkey=1
 _(aL,cT)
 _(cI,aL)
 _(hG,cI)
@@ -5668,56 +5838,56 @@ p_[b]=true
 try{
 var oB=_v()
 _(r,oB)
-if(_oz(z,26,e,s,gg)){oB.wxVkey=1
+if(_oz(z,29,e,s,gg)){oB.wxVkey=1
 var oD=_n('view')
-_rz(z,oD,'class',27,e,s,gg)
+_rz(z,oD,'class',30,e,s,gg)
 var fE=_n('view')
-_rz(z,fE,'class',28,e,s,gg)
-var cF=_mz(z,'view',['bindtap',29,'class',1,'hoverClass',2],[],e,s,gg)
+_rz(z,fE,'class',31,e,s,gg)
+var cF=_mz(z,'view',['bindtap',32,'class',1,'hoverClass',2],[],e,s,gg)
 var hG=_n('view')
-_rz(z,hG,'class',32,e,s,gg)
+_rz(z,hG,'class',35,e,s,gg)
 var oH=_n('image')
-_rz(z,oH,'src',33,e,s,gg)
+_rz(z,oH,'src',36,e,s,gg)
 _(hG,oH)
 var cI=_n('view')
-_rz(z,cI,'class',34,e,s,gg)
-var oJ=_oz(z,35,e,s,gg)
+_rz(z,cI,'class',37,e,s,gg)
+var oJ=_oz(z,38,e,s,gg)
 _(cI,oJ)
 _(hG,cI)
 _(cF,hG)
 var lK=_n('view')
-_rz(z,lK,'class',36,e,s,gg)
+_rz(z,lK,'class',39,e,s,gg)
 var tM=_n('view')
-_rz(z,tM,'class',37,e,s,gg)
+_rz(z,tM,'class',40,e,s,gg)
 var eN=_v()
 _(tM,eN)
-var bO=_oz(z,39,e,s,gg)
+var bO=_oz(z,42,e,s,gg)
 var oP=_gd(x[13],bO,e_,d_)
 if(oP){
-var xQ=_1z(z,38,e,s,gg) || {}
+var xQ=_1z(z,41,e,s,gg) || {}
 var cur_globalf=gg.f
 eN.wxXCkey=3
 oP(xQ,xQ,eN,gg)
 gg.f=cur_globalf
 }
 else _w(bO,x[13],30,26)
-var oR=_mz(z,'image',['class',40,'src',1],[],e,s,gg)
+var oR=_mz(z,'image',['class',43,'src',1],[],e,s,gg)
 _(tM,oR)
 _(lK,tM)
 var aL=_v()
 _(lK,aL)
-if(_oz(z,42,e,s,gg)){aL.wxVkey=1
+if(_oz(z,45,e,s,gg)){aL.wxVkey=1
 var fS=_n('view')
-_rz(z,fS,'class',43,e,s,gg)
-var cT=_oz(z,44,e,s,gg)
+_rz(z,fS,'class',46,e,s,gg)
+var cT=_oz(z,47,e,s,gg)
 _(fS,cT)
 _(aL,fS)
 }
 aL.wxXCkey=1
 _(cF,lK)
 _(fE,cF)
-var hU=_mz(z,'button',['bindtap',45,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
-var oV=_oz(z,49,e,s,gg)
+var hU=_mz(z,'button',['bindtap',48,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
+var oV=_oz(z,52,e,s,gg)
 _(hU,oV)
 _(fE,hU)
 _(oD,fE)
@@ -5725,208 +5895,224 @@ _(oB,oD)
 }
 var xC=_v()
 _(r,xC)
-if(_oz(z,50,e,s,gg)){xC.wxVkey=1
+if(_oz(z,53,e,s,gg)){xC.wxVkey=1
 var cW=_n('view')
-_rz(z,cW,'class',51,e,s,gg)
-var lY=_mz(z,'view',['catchtap',52,'catchtouchmove',1,'class',2],[],e,s,gg)
+_rz(z,cW,'class',54,e,s,gg)
+var lY=_mz(z,'view',['catchtap',55,'catchtouchmove',1,'class',2],[],e,s,gg)
 _(cW,lY)
 var oX=_v()
 _(cW,oX)
-if(_oz(z,55,e,s,gg)){oX.wxVkey=1
-var aZ=_mz(z,'view',['class',56,'style',1],[],e,s,gg)
+if(_oz(z,58,e,s,gg)){oX.wxVkey=1
+var aZ=_mz(z,'view',['class',59,'style',1],[],e,s,gg)
+var b3=_v()
+_(aZ,b3)
+var o4=_oz(z,62,e,s,gg)
+var x5=_gd(x[13],o4,e_,d_)
+if(x5){
+var o6=_1z(z,61,e,s,gg) || {}
+var cur_globalf=gg.f
+b3.wxXCkey=3
+x5(o6,o6,b3,gg)
+gg.f=cur_globalf
+}
+else _w(o4,x[13],43,20)
+var f7=_mz(z,'scroll-view',['class',63,'scrollY',1],[],e,s,gg)
+var c8=_mz(z,'image',['binderror',65,'class',1,'data-id',2,'mode',3,'src',4],[],e,s,gg)
+_(f7,c8)
+var h9=_n('view')
+_rz(z,h9,'class',70,e,s,gg)
+var o0=_n('view')
+_rz(z,o0,'class',71,e,s,gg)
+var cAB=_oz(z,72,e,s,gg)
+_(o0,cAB)
+_(h9,o0)
+var oBB=_v()
+_(h9,oBB)
+var lCB=_oz(z,74,e,s,gg)
+var aDB=_gd(x[13],lCB,e_,d_)
+if(aDB){
+var tEB=_1z(z,73,e,s,gg) || {}
+var cur_globalf=gg.f
+oBB.wxXCkey=3
+aDB(tEB,tEB,oBB,gg)
+gg.f=cur_globalf
+}
+else _w(lCB,x[13],48,24)
+_(f7,h9)
+var eFB=_n('view')
+_rz(z,eFB,'class',75,e,s,gg)
+var bGB=_oz(z,76,e,s,gg)
+_(eFB,bGB)
+var oHB=_n('text')
+_rz(z,oHB,'class',77,e,s,gg)
+var xIB=_oz(z,78,e,s,gg)
+_(oHB,xIB)
+_(eFB,oHB)
+var oJB=_oz(z,79,e,s,gg)
+_(eFB,oJB)
+_(f7,eFB)
+var fKB=_n('view')
+_rz(z,fKB,'class',80,e,s,gg)
+var cLB=_oz(z,81,e,s,gg)
+_(fKB,cLB)
+_(f7,fKB)
+_(aZ,f7)
 var t1=_v()
 _(aZ,t1)
-var e2=_oz(z,59,e,s,gg)
-var b3=_gd(x[13],e2,e_,d_)
-if(b3){
-var o4=_1z(z,58,e,s,gg) || {}
+if(_oz(z,82,e,s,gg)){t1.wxVkey=1
+var hMB=_n('view')
+_rz(z,hMB,'class',83,e,s,gg)
+var oNB=_n('text')
+_rz(z,oNB,'class',84,e,s,gg)
+var cOB=_oz(z,85,e,s,gg)
+_(oNB,cOB)
+_(hMB,oNB)
+var oPB=_v()
+_(hMB,oPB)
+var lQB=_oz(z,87,e,s,gg)
+var aRB=_gd(x[13],lQB,e_,d_)
+if(aRB){
+var tSB=_1z(z,86,e,s,gg) || {}
 var cur_globalf=gg.f
-t1.wxXCkey=3
-b3(o4,o4,t1,gg)
+oPB.wxXCkey=3
+aRB(tSB,tSB,oPB,gg)
 gg.f=cur_globalf
 }
-else _w(e2,x[13],43,20)
-var x5=_mz(z,'scroll-view',['class',60,'scrollY',1],[],e,s,gg)
-var o6=_mz(z,'image',['class',62,'mode',1,'src',2],[],e,s,gg)
-_(x5,o6)
-var f7=_n('view')
-_rz(z,f7,'class',65,e,s,gg)
-var c8=_n('view')
-_rz(z,c8,'class',66,e,s,gg)
-var h9=_oz(z,67,e,s,gg)
-_(c8,h9)
-_(f7,c8)
-var o0=_v()
-_(f7,o0)
-var cAB=_oz(z,69,e,s,gg)
-var oBB=_gd(x[13],cAB,e_,d_)
-if(oBB){
-var lCB=_1z(z,68,e,s,gg) || {}
-var cur_globalf=gg.f
-o0.wxXCkey=3
-oBB(lCB,lCB,o0,gg)
-gg.f=cur_globalf
+else _w(lQB,x[13],55,22)
+_(t1,hMB)
 }
-else _w(cAB,x[13],48,24)
-_(x5,f7)
-var aDB=_n('view')
-_rz(z,aDB,'class',70,e,s,gg)
-var tEB=_oz(z,71,e,s,gg)
-_(aDB,tEB)
-var eFB=_n('text')
-_rz(z,eFB,'class',72,e,s,gg)
-var bGB=_oz(z,73,e,s,gg)
-_(eFB,bGB)
-_(aDB,eFB)
-var oHB=_oz(z,74,e,s,gg)
-_(aDB,oHB)
-_(x5,aDB)
-var xIB=_n('view')
-_rz(z,xIB,'class',75,e,s,gg)
-var oJB=_oz(z,76,e,s,gg)
-_(xIB,oJB)
-_(x5,xIB)
-_(aZ,x5)
-var fKB=_n('view')
-_rz(z,fKB,'class',77,e,s,gg)
-var cLB=_n('text')
-_rz(z,cLB,'class',78,e,s,gg)
-var hMB=_oz(z,79,e,s,gg)
-_(cLB,hMB)
-_(fKB,cLB)
-var oNB=_v()
-_(fKB,oNB)
-var cOB=_oz(z,81,e,s,gg)
-var oPB=_gd(x[13],cOB,e_,d_)
-if(oPB){
-var lQB=_1z(z,80,e,s,gg) || {}
-var cur_globalf=gg.f
-oNB.wxXCkey=3
-oPB(lQB,lQB,oNB,gg)
-gg.f=cur_globalf
+var e2=_v()
+_(aZ,e2)
+if(_oz(z,88,e,s,gg)){e2.wxVkey=1
+var eTB=_mz(z,'button',['bindtap',89,'class',1],[],e,s,gg)
+var bUB=_oz(z,91,e,s,gg)
+_(eTB,bUB)
+_(e2,eTB)
 }
-else _w(cOB,x[13],55,22)
-_(aZ,fKB)
-var aRB=_n('view')
-_rz(z,aRB,'class',82,e,s,gg)
-var tSB=_mz(z,'button',['bindtap',83,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
-var eTB=_oz(z,87,e,s,gg)
-_(tSB,eTB)
-_(aRB,tSB)
-var bUB=_mz(z,'button',['bindtap',88,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],e,s,gg)
-var oVB=_oz(z,93,e,s,gg)
-_(bUB,oVB)
-_(aRB,bUB)
-_(aZ,aRB)
+else{e2.wxVkey=2
+var oVB=_n('view')
+_rz(z,oVB,'class',92,e,s,gg)
+var xWB=_mz(z,'button',['bindtap',93,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
+var oXB=_oz(z,97,e,s,gg)
+_(xWB,oXB)
+_(oVB,xWB)
+var fYB=_mz(z,'button',['bindtap',98,'class',1,'data-id',2,'hoverClass',3,'hoverStayTime',4],[],e,s,gg)
+var cZB=_oz(z,103,e,s,gg)
+_(fYB,cZB)
+_(oVB,fYB)
+_(e2,oVB)
+}
+t1.wxXCkey=1
+e2.wxXCkey=1
 _(oX,aZ)
 }
-else if(_oz(z,94,e,s,gg)){oX.wxVkey=2
-var xWB=_mz(z,'view',['class',95,'style',1],[],e,s,gg)
-var oXB=_v()
-_(xWB,oXB)
-var fYB=_oz(z,98,e,s,gg)
-var cZB=_gd(x[13],fYB,e_,d_)
-if(cZB){
-var h1B=_1z(z,97,e,s,gg) || {}
+else if(_oz(z,104,e,s,gg)){oX.wxVkey=2
+var h1B=_mz(z,'view',['class',105,'style',1],[],e,s,gg)
+var o2B=_v()
+_(h1B,o2B)
+var c3B=_oz(z,108,e,s,gg)
+var o4B=_gd(x[13],c3B,e_,d_)
+if(o4B){
+var l5B=_1z(z,107,e,s,gg) || {}
 var cur_globalf=gg.f
-oXB.wxXCkey=3
-cZB(h1B,h1B,oXB,gg)
+o2B.wxXCkey=3
+o4B(l5B,l5B,o2B,gg)
 gg.f=cur_globalf
 }
-else _w(fYB,x[13],64,20)
-var o2B=_n('view')
-_rz(z,o2B,'class',99,e,s,gg)
-var c3B=_n('text')
-var o4B=_oz(z,100,e,s,gg)
-_(c3B,o4B)
-_(o2B,c3B)
-var l5B=_mz(z,'view',['bindtap',101,'class',1,'hoverClass',2],[],e,s,gg)
-var a6B=_n('image')
-_rz(z,a6B,'src',104,e,s,gg)
-_(l5B,a6B)
-var t7B=_oz(z,105,e,s,gg)
-_(l5B,t7B)
-_(o2B,l5B)
-_(xWB,o2B)
-var e8B=_mz(z,'scroll-view',['class',106,'scrollY',1],[],e,s,gg)
-var b9B=_v()
-_(e8B,b9B)
-var o0B=function(oBC,xAC,fCC,gg){
-var hEC=_n('view')
-_rz(z,hEC,'class',110,oBC,xAC,gg)
-var oFC=_n('view')
-_rz(z,oFC,'class',111,oBC,xAC,gg)
-var cGC=_mz(z,'image',['mode',112,'src',1],[],oBC,xAC,gg)
-_(oFC,cGC)
-_(hEC,oFC)
-var oHC=_n('view')
-_rz(z,oHC,'class',114,oBC,xAC,gg)
+else _w(c3B,x[13],65,20)
+var a6B=_n('view')
+_rz(z,a6B,'class',109,e,s,gg)
+var t7B=_n('text')
+var e8B=_oz(z,110,e,s,gg)
+_(t7B,e8B)
+_(a6B,t7B)
+var b9B=_mz(z,'view',['bindtap',111,'class',1,'hoverClass',2],[],e,s,gg)
+var o0B=_n('image')
+_rz(z,o0B,'src',114,e,s,gg)
+_(b9B,o0B)
+var xAC=_oz(z,115,e,s,gg)
+_(b9B,xAC)
+_(a6B,b9B)
+_(h1B,a6B)
+var oBC=_mz(z,'scroll-view',['class',116,'scrollY',1],[],e,s,gg)
+var fCC=_v()
+_(oBC,fCC)
+var cDC=function(oFC,hEC,cGC,gg){
 var lIC=_n('view')
-_rz(z,lIC,'class',115,oBC,xAC,gg)
-var aJC=_oz(z,116,oBC,xAC,gg)
+_rz(z,lIC,'class',120,oFC,hEC,gg)
+var aJC=_n('view')
+_rz(z,aJC,'class',121,oFC,hEC,gg)
+var tKC=_mz(z,'image',['binderror',122,'data-id',1,'mode',2,'src',3],[],oFC,hEC,gg)
+_(aJC,tKC)
 _(lIC,aJC)
-_(oHC,lIC)
-var tKC=_n('view')
-_rz(z,tKC,'class',117,oBC,xAC,gg)
-var eLC=_oz(z,118,oBC,xAC,gg)
-_(tKC,eLC)
-_(oHC,tKC)
-var bMC=_n('text')
-_rz(z,bMC,'class',119,oBC,xAC,gg)
-var oNC=_oz(z,120,oBC,xAC,gg)
+var eLC=_n('view')
+_rz(z,eLC,'class',126,oFC,hEC,gg)
+var bMC=_n('view')
+_rz(z,bMC,'class',127,oFC,hEC,gg)
+var oNC=_oz(z,128,oFC,hEC,gg)
 _(bMC,oNC)
-_(oHC,bMC)
-_(hEC,oHC)
-var xOC=_v()
-_(hEC,xOC)
-var oPC=_oz(z,122,oBC,xAC,gg)
-var fQC=_gd(x[13],oPC,e_,d_)
-if(fQC){
-var cRC=_1z(z,121,oBC,xAC,gg) || {}
+_(eLC,bMC)
+var xOC=_n('view')
+_rz(z,xOC,'class',129,oFC,hEC,gg)
+var oPC=_oz(z,130,oFC,hEC,gg)
+_(xOC,oPC)
+_(eLC,xOC)
+var fQC=_n('text')
+_rz(z,fQC,'class',131,oFC,hEC,gg)
+var cRC=_oz(z,132,oFC,hEC,gg)
+_(fQC,cRC)
+_(eLC,fQC)
+_(lIC,eLC)
+var hSC=_v()
+_(lIC,hSC)
+var oTC=_oz(z,134,oFC,hEC,gg)
+var cUC=_gd(x[13],oTC,e_,d_)
+if(cUC){
+var oVC=_1z(z,133,oFC,hEC,gg) || {}
 var cur_globalf=gg.f
-xOC.wxXCkey=3
-fQC(cRC,cRC,xOC,gg)
+hSC.wxXCkey=3
+cUC(oVC,oVC,hSC,gg)
 gg.f=cur_globalf
 }
-else _w(oPC,x[13],79,24)
-_(fCC,hEC)
-return fCC
+else _w(oTC,x[13],80,24)
+_(cGC,lIC)
+return cGC
 }
-b9B.wxXCkey=2
-_2z(z,108,o0B,e,s,gg,b9B,'item','index','id')
-_(xWB,e8B)
-var hSC=_n('view')
-_rz(z,hSC,'class',123,e,s,gg)
-var oTC=_n('view')
-var oVC=_v()
-_(oTC,oVC)
-var lWC=_oz(z,125,e,s,gg)
-var aXC=_gd(x[13],lWC,e_,d_)
-if(aXC){
-var tYC=_1z(z,124,e,s,gg) || {}
+fCC.wxXCkey=2
+_2z(z,118,cDC,e,s,gg,fCC,'item','index','id')
+_(h1B,oBC)
+var lWC=_n('view')
+_rz(z,lWC,'class',135,e,s,gg)
+var aXC=_n('view')
+var eZC=_v()
+_(aXC,eZC)
+var b1C=_oz(z,137,e,s,gg)
+var o2C=_gd(x[13],b1C,e_,d_)
+if(o2C){
+var x3C=_1z(z,136,e,s,gg) || {}
 var cur_globalf=gg.f
-oVC.wxXCkey=3
-aXC(tYC,tYC,oVC,gg)
+eZC.wxXCkey=3
+o2C(x3C,x3C,eZC,gg)
 gg.f=cur_globalf
 }
-else _w(lWC,x[13],84,24)
-var cUC=_v()
-_(oTC,cUC)
-if(_oz(z,126,e,s,gg)){cUC.wxVkey=1
-var eZC=_n('view')
-_rz(z,eZC,'class',127,e,s,gg)
-var b1C=_oz(z,128,e,s,gg)
-_(eZC,b1C)
-_(cUC,eZC)
+else _w(b1C,x[13],85,24)
+var tYC=_v()
+_(aXC,tYC)
+if(_oz(z,138,e,s,gg)){tYC.wxVkey=1
+var o4C=_n('view')
+_rz(z,o4C,'class',139,e,s,gg)
+var f5C=_oz(z,140,e,s,gg)
+_(o4C,f5C)
+_(tYC,o4C)
 }
-cUC.wxXCkey=1
-_(hSC,oTC)
-var o2C=_mz(z,'button',['bindtap',129,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
-var x3C=_oz(z,133,e,s,gg)
-_(o2C,x3C)
-_(hSC,o2C)
-_(xWB,hSC)
-_(oX,xWB)
+tYC.wxXCkey=1
+_(lWC,aXC)
+var c6C=_mz(z,'button',['bindtap',141,'class',1,'hoverClass',2,'hoverStayTime',3],[],e,s,gg)
+var h7C=_oz(z,145,e,s,gg)
+_(c6C,h7C)
+_(lWC,c6C)
+_(h1B,lWC)
+_(oX,h1B)
 }
 oX.wxXCkey=1
 _(xC,cW)
@@ -5942,9 +6128,9 @@ return r
 }
 var m10=function(e,s,r,gg){
 var z=gz$gwx_11()
-var hIT=e_[x[13]].i
-_ai(hIT,x[14],e_,x[13],1,1)
-hIT.pop()
+var oZT=e_[x[13]].i
+_ai(oZT,x[14],e_,x[13],1,1)
+oZT.pop()
 return r
 }
 e_[x[13]]={f:m10,j:[],i:[],ti:[x[14]],ic:[]}

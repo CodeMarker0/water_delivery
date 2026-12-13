@@ -54,17 +54,27 @@ function imageFor(id) {
   return known ? known.image : '/assets/icons/water-active.png'
 }
 
-function applyProducts(rows, policy) {
+function applyProducts(rows, policy, base = '') {
   const fresh = rows.map(p => ({
-    ...p, image: imageFor(p.id), amount: money(p.price)
+    ...p, image: base && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.id)
+      ? base + '/products/' + p.id + '.jpg' : imageFor(p.id), amount: money(p.price)
   }))
   const nextCovers = previewCovers.filter(c => fresh.some(p => p.id === c.id))
-    .map(c => ({ ...c, amount: fresh.find(p => p.id === c.id).amount }))
+    .map(c => ({ ...c, image: base ? base + '/covers/' + c.id + '.jpg' : c.image,
+      amount: fresh.find(p => p.id === c.id).amount }))
   products.splice(0, products.length, ...fresh)
   covers.splice(0, covers.length, ...nextCovers)
   for (const key of Object.keys(previewRules)) {
     if (Number.isInteger(policy[key])) rules[key] = policy[key]
   }
+}
+
+function useBundledImage(id, cover) {
+  const current = cover ? covers.find(c => c.id === id) : product(id)
+  if (!current || !current.image.startsWith('https://')) return false
+  const bundled = cover && previewCovers.find(c => c.id === id)
+  current.image = bundled ? bundled.image : imageFor(id)
+  return true
 }
 
 function resetProducts() { applyProducts(previewProducts, previewRules) }
@@ -122,7 +132,7 @@ function matches(word) {
 }
 
 module.exports = {
-  categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts,
+  categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts, useBundledImage,
   get limit() { return rules.quantityLimit },
   get depositAmount() { return money(rules.depositPerBarrel) }
 }

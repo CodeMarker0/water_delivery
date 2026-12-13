@@ -1,0 +1,83 @@
+# 清屿送水的 Oracle 部署
+
+[线上健康检查](https://water.byterunning.cn/healthz)　·　[商品目录](https://water.byterunning.cn/api/v1/catalog)　·　[接单台](https://water.byterunning.cn/merchant/)　·　[GitHub Actions](https://github.com/CodeMarker0/water_delivery/actions)
+
+## 服务边界
+
+| 资源 | 位置与权限 |
+| --- | --- |
+| Go 服务 | `water-delivery.service`，以无登录权限的 `water-delivery` 身份运行，监听 `127.0.0.1:9128` |
+| 生产配置 | `/etc/water-delivery/config.yaml` 配合 systemd 的 `server.env` 及可选 `wechat.env`，密钥文件仅 root 可读 |
+| PostgreSQL | 复用本机 5432 实例，单独的 `water_delivery` 库和普通登录角色 |
+| Redis | 复用本机 6379 实例，使用逻辑库 5 和 `water:v1:` 会话前缀。逻辑库不能替代独立 ACL |
+| 发布目录 | `/srv/water-delivery/app/releases/`，`current` 指向当前版本。正常发布保留最近五个版本 |
+| 静态目录 | `/srv/water-delivery/app/assets/<图片摘要>/{products,covers}/`，Nginx 仅允许指定路径的 JPEG，拒绝符号链接 |
+| 入口 | `/etc/nginx/conf.d/water.conf`，HTTPS 复用现有 Cloudflare 源站证书。接口与接单台禁止缓存，图片可缓存一年 |
+
+修改 `miniprogram/assets/products/<商品编号>.jpg` 或 `miniprogram/assets/covers/<标识>.jpg`，随下一个版本发布。商品接口返回 `assetVersion`，客户端按 `/assets/<assetVersion>/products/island.jpg` 规则拼接地址。图片内容或文件名变更都会改变版本。程序升级保留旧图片，便于旧链接和回退使用。长期运行后可按引用和缓存期限单独清理。客户文件、凭据及上传凭证不能放入这个目录。
+
+## 发布
+
+推送到 `master` 或创建拉取请求会触发 [CI](../.github/workflows/ci.yml)。测试使用临时 PostgreSQL 16、MySQL 8.4、Redis 7，包含竞态检测、页面逻辑、ARM64 编译和发布回退测试。PR 流程不使用生产凭据。
+
+[发布工作流](../.github/workflows/deploy.yml)接收 `vX.Y.Z` 格式的标签，要求提交已合入 `master`。先推送主分支，再用未使用的新版本号打标签。例如发布下一个补丁版本时运行以下命令。
+
+```sh
+git push origin master
+git tag v0.1.1
+git push origin v0.1.1
+```
+
+GitHub 的 `production` 环境仅允许标签规则 `v*.*.*`，配置以下三个环境 Secrets。不要将生产凭据加入 PR 工作流。
+
+| Secret | 内容 |
+| --- | --- |
+| `WATER_SSH_HOST` | Oracle SSH 主机，端口 22，不能使用网页代理域名代替 |
+| `WATER_SSH_HOST_KEY` | 从已验证的服务器取得的 SSH 主机公钥，格式为 `ssh-ed25519 <公钥>` |
+| `WATER_SSH_KEY` | 专用的 Ed25519 发布私钥，保留 OpenSSH 文件换行 |
+
+SSH 发布账号为 `water-publish`。服务器端 `restrict` 和强制命令只接受 `publish <40 位提交号> <64 位文件摘要>`，从标准输入接收压缩包，不提供终端或端口转发。它的 sudo 权限仅限重启送水服务。具备发布权限的人仍然可以更改服务程序，应严格控制仓库写权限、标签创建和工作流变更。
+
+[打包脚本](package.py)只打包 Go 可执行文件和两类图片。服务器校验摘要、体积、路径、文件格式，切换链接后检查健康状态、提交号和图片版本。启动失败会尝试恢复上个程序版本。GitHub 最后通过公网检查 Cloudflare、商家鉴权与图片内容。外部网络检查失败需要单独排查，流水线会标红。
+
+## 首次安装
+
+脚本针对现有的 Ubuntu ARM64 主机。安装前确认域名到达该源站，Nginx、通配符源站证书、本机 PostgreSQL、Redis 和系统 Python 3 已就绪。需要登录用户可通过 sudo 完成一次初始化。安装脚本遇到同名未托管资源会停止。不会修改其他项目的 systemd 单元、数据库、密钥与发布目录。
+
+在干净的 Linux 或 WSL 工作区执行以下命令，`actions.pub` 须是新项目专属公钥，注释为 `water-delivery-actions`。只传公钥，不传私钥。
+
+```sh
+rev=$(git rev-parse HEAD)
+stage=$(mktemp -d)
+cp deploy/oracle/* deploy/release.py "$stage/"
+cp /path/to/water-actions.pub "$stage/actions.pub"
+python3 -B deploy/package.py "$rev" "$stage/release.zip"
+digest=$(sha256sum "$stage/release.zip" | cut -d' ' -f1)
+remote=$(ssh oracle 'umask 077 && mktemp -d')
+scp "$stage"/* "oracle:$remote/"
+ssh -t oracle "cd '$remote' && sudo bash ./install.sh '$rev' '$digest'"
+```
+
+首次启动临时开启自动建表与商品初始化，后续发布关闭。需要变更表结构时，应先备份并运行经过审查的兼容迁移。程序回退不会还原数据库。脚本与 systemd、Nginx 模板只在管理员主动安装时更新，普通发版无法替换这些文件。
+
+## 管理与验证
+
+接单台凭证由服务器随机生成。安装者可在自己的可信终端执行 `ssh oracle 'cat ~/.config/water-delivery/merchant-token'` 读取。请勿发送到聊天、提交到 Git 或写入链接。页面只在当前会话内存中保存输入的凭证。
+
+默认 `catalog` 模式允许浏览商品，关闭顾客登录和下单。配置微信时，在小程序后台将 request 和 downloadFile 合法域名设为 `https://water.byterunning.cn`。在服务器使用 `sudoedit /etc/water-delivery/wechat.env` 填写以下变量，保持 root 所有且权限为 0600。AppSecret 不能写入前端、仓库或工作流。
+
+```dotenv
+WECHAT_APP_ID=REPLACE_WITH_APP_ID
+WECHAT_APP_SECRET=REPLACE_WITH_SERVER_SECRET
+AUTH_MODE=wechat
+```
+
+执行 `sudo systemctl restart water-delivery` 后检查 `/healthz` 与 `/api/v1/catalog`，确认 `orderingEnabled` 符合预期。需要临时关闭顾客入口时，设为 `AUTH_MODE=catalog` 并重启，商家仍能处理已有订单。正式上架还需根据水站主体、商品与实际经营范围核对服务类目、备案、隐私指引及审核状态。
+
+```sh
+ssh oracle 'systemctl is-active water-delivery nginx postgresql redis-server'
+ssh oracle 'readlink /srv/water-delivery/app/current'
+python3 -B deploy/smoke.py "$(git rev-parse HEAD)"
+```
+
+手工回退可从已验证的旧提交创建新的版本标签，复用相同流程重新构建。操作前应确认该提交兼容当前数据库。若源站健康而公网不可达，先检查 DNS、Cloudflare 与 Nginx 虚拟主机，避免反复重启其他服务。

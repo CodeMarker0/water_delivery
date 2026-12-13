@@ -1,20 +1,29 @@
 // Public configuration only. Never embed the merchant token or WeChat AppSecret here.
-// For a registered app set an HTTPS origin (no /api/v1 suffix).
-const productionOrigin = ''
+const productionOrigin = 'https://water.byterunning.cn'
 const localOrigin = 'http://127.0.0.1:8090'
 const localFlag = 'qingyu.use-local-api.v1'
 const sessions = {}
-let useLocal
+let selected
 
 function canSwitch() {
-  if (typeof wx === 'undefined' || productionOrigin || !wx.request || !wx.getDeviceInfo) return false
+  if (typeof wx === 'undefined' || !wx.request || !wx.getDeviceInfo) return false
   return wx.getDeviceInfo().platform === 'devtools'
 }
 
+function mode() {
+  if (typeof wx === 'undefined' || !wx.request) return 'demo'
+  if (!canSwitch()) return 'production'
+  if (selected) return selected
+  const saved = wx.getStorageSync(localFlag)
+  if (saved === true) return 'local'
+  if (['local', 'demo', 'production'].includes(saved)) return saved
+  const info = wx.getAccountInfoSync && wx.getAccountInfoSync().miniProgram
+  return info && /^wx[a-f0-9]{16}$/.test(info.appId) ? 'production' : 'demo'
+}
+
 function origin() {
-  if (productionOrigin) return productionOrigin
-  if (useLocal === undefined && canSwitch()) useLocal = !!wx.getStorageSync(localFlag)
-  return useLocal ? localOrigin : ''
+  const current = mode()
+  return current === 'production' ? productionOrigin : (current === 'local' ? localOrigin : '')
 }
 
 function send(host, path, method, data, headers) {
@@ -73,11 +82,15 @@ async function request(path, options = {}) {
   }
 }
 
-async function switchLocal(enable) {
+async function switchMode(next) {
   if (!canSwitch()) throw new Error('仅支持微信开发者工具')
-  if (enable) await request('/addresses', { host: localOrigin })
-  wx.setStorageSync(localFlag, enable)
-  useLocal = enable
+  if (!['local', 'demo', 'production'].includes(next)) throw new Error('未知数据源')
+  if (next === 'local') await request('/addresses', { host: localOrigin })
+  if (next === 'production') await request('/catalog', { host: productionOrigin, publicAccess: true })
+  wx.setStorageSync(localFlag, next)
+  selected = next
 }
 
-module.exports = { origin, request, canSwitch, switchLocal }
+const switchLocal = enable => switchMode(enable ? 'local' : 'demo')
+const signedIn = () => !!sessions[origin()]
+module.exports = { origin, request, canSwitch, switchMode, mode, switchLocal, signedIn }
