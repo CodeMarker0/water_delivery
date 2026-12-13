@@ -32,7 +32,7 @@
 
   <view class="group">
     <view class="row order-line" wx:for="{{bill.lines}}" wx:key="id">
-      <view class="photo order-photo"><image src="{{item.image}}" mode="aspectFit" /></view>
+      <view class="photo order-photo"><image src="{{item.image}}" mode="aspectFit" data-id="{{item.id}}" binderror="imageError" /></view>
       <view class="fill">
         <view class="order-name">{{item.name}}</view>
         <view class="order-spec">{{item.spec}} · {{item.feature}}</view>

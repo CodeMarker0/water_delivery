@@ -2,6 +2,16 @@
 
 顾客在原生微信小程序中选水、预约和下单，水站通过 Go 接单台接单、发货。订单与地址存入 PostgreSQL 或 MySQL，Redis 保存登录会话。当前业务采用货到付款。
 
+## 线上联调实测
+
+微信开发者工具 iPhone 12/13 模拟器连接 Oracle 服务的截图。使用注册账号完成微信登录，读取订单并验证结算与预约，截图过程没有提交订单。
+
+| 订水首页 | 商品详情 | 确认订单 | 预约配送 |
+| :---: | :---: | :---: | :---: |
+| [![订水首页](preview/online/home.png)](preview/online/home.png) | [![商品详情](preview/online/product.png)](preview/online/product.png) | [![确认订单](preview/online/checkout.png)](preview/online/checkout.png) | [![预约配送](preview/online/times.png)](preview/online/times.png) |
+
+示例中，18.9L 山泉水两桶共 36 元，退一只空桶后收取一只桶的押金 30 元，合计 66 元。服务端按水站时区给出可预约时段。
+
 ## 线上服务
 
 [水站接单台](https://water.byterunning.cn/merchant/)　·　[商品接口](https://water.byterunning.cn/api/v1/catalog)　·　[服务状态](https://water.byterunning.cn/healthz)　·　[版本发布与回退](deploy/README.md)
@@ -38,7 +48,7 @@ go run ./backend -c backend/config.dev.yaml
 ## 在微信开发者工具中查看
 
 1. 打开微信开发者工具，选择「小程序」并导入包含 `project.config.json` 的项目根目录。
-2. 示例配置使用 `touristappid`。若当前工具要求指定 AppID，可选择自己的测试号或填写自己的小程序 AppID。
+2. 仓库默认使用 `touristappid`。开发者可在项目根目录的 `project.private.config.json` 配置自己的 `appid`。该文件已被 Git 忽略。线上登录需要与服务端同一微信小程序的 AppID，AppSecret 只放在服务器。
 3. 点击「编译」进入订水首页。项目使用原生 WXML、WXSS、JavaScript 和微信 tabBar，运行小程序无需构建 npm 包或启动服务器。
 
 如只想先试界面，双击 `preview/index.html`。电脑上可用鼠标左右拖动首页图片，下拉弹层标题区即可收起。预览使用小程序编译后的视图和本地逻辑，单独模拟微信胶囊、导航、存储和弹窗。字体、键盘、手势与安全区请以实际微信环境为准。预览文件与截图位于小程序代码目录之外。
@@ -70,7 +80,7 @@ go run ./backend -c backend/config.dev.yaml
 
 ## 验证与重新生成预览
 
-8 个页面均在微信开发者工具的模拟器中打开验证。联调版已通过模拟器、Go 服务、PostgreSQL、Redis 和商家页面验证下单、配送与收货。尚未做微信真机预览。
+8 个页面均在微信开发者工具模拟器中打开验证。本机联调已通过模拟器、Go 服务、PostgreSQL、Redis 和商家页面验证下单、配送与收货。线上环境已验证远程图片、微信登录、订单读取与预约结算。真机预览和微信上架审核需分别进行。
 
 使用 Node.js 20 或更新版本，在项目根目录运行下列命令。
 

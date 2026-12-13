@@ -77,7 +77,7 @@ AUTH_MODE=wechat
 ```sh
 ssh oracle 'systemctl is-active water-delivery nginx postgresql redis-server'
 ssh oracle 'readlink /srv/water-delivery/app/current'
-python3 -B deploy/smoke.py "$(git rev-parse HEAD)"
+python3 -B deploy/smoke.py "$(git rev-list -n 1 v0.1.0)"
 ```
 
-手工回退可从已验证的旧提交创建新的版本标签，复用相同流程重新构建。操作前应确认该提交兼容当前数据库。若源站健康而公网不可达，先检查 DNS、Cloudflare 与 Nginx 虚拟主机，避免反复重启其他服务。
+校验时应使用实际部署的标签，并从对应版本的工作区运行，以便对比图片。手工回退可从已验证的旧提交创建新的版本标签，复用相同流程重新构建。操作前应确认该提交兼容当前数据库。若源站健康而公网不可达，先检查 DNS、Cloudflare 与 Nginx 虚拟主机，避免反复重启其他服务。

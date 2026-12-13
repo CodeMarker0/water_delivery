@@ -55,6 +55,15 @@ Page({
   chooseAddress() { if (!this.data.sending) ui.go('address', '?pick=1') },
   goHome() { ui.tab('home') },
 
+  imageError(event) {
+    const { id } = event.currentTarget.dataset
+    const { bill } = this.data
+    const line = bill.lines.find(item => item.id === id)
+    if (!line || !line.image.startsWith('https://')) return
+    const lines = bill.lines.map(item => item === line ? { ...item, image: catalog.imageFor(id) } : item)
+    this.setData({ bill: { ...bill, lines } })
+  },
+
   adjust(event) {
     if (this.data.sending) return
     const { id, delta } = event.currentTarget.dataset

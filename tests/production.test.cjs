@@ -44,8 +44,15 @@ function client() {
   }
 }
 
-test('production never uses the development device key or sample orders', async () => {
+test.beforeEach(() => {
+  requests.length = 0
+  storage.clear()
+  enabled = false
+  logins = 0
   client()
+})
+
+test('production never uses the development device key or sample orders', async () => {
   storage.set('qingyu.use-local-api.v1', true)
   assert.equal(api.origin(), origin)
   assert.equal(api.canSwitch(), false)
@@ -58,7 +65,8 @@ test('production never uses the development device key or sample orders', async 
   assert.equal(logins, 0)
 })
 
-test('immutable images fall back to bundled photos without a retry loop', () => {
+test('immutable images fall back to bundled photos without a retry loop', async () => {
+  await remote.loadCatalog()
   const item = catalog.product('island')
   assert.equal(item.image, origin + '/assets/' + version + '/products/island.jpg')
   assert.equal(catalog.covers[0].image, origin + '/assets/' + version + '/covers/island.jpg')
@@ -80,4 +88,24 @@ test('after activation, login is deferred until a private request, then shared',
   assert.equal(api.signedIn(), true)
   assert.deepEqual(store.read().addresses, [])
   assert.equal(requests.filter(p => p === '/session').length, 1)
+})
+
+test('checkout keeps the existing price and quantities if a CDN image fails', async () => {
+  await remote.loadCatalog()
+  let checkout
+  global.Page = options => { checkout = options }
+  require('../miniprogram/pages/checkout/index')
+  delete global.Page
+  const bill = catalog.summarize({ island: 2 })
+  assert.ok(bill.lines[0].image.startsWith(origin))
+  checkout.data = { bill }
+  let changes = 0
+  checkout.setData = patch => { changes++; Object.assign(checkout.data, patch) }
+  const event = { currentTarget: { dataset: { id: 'island' } } }
+  checkout.imageError(event)
+  checkout.imageError(event)
+  assert.equal(changes, 1)
+  assert.deepEqual(checkout.data.bill, {
+    ...bill, lines: [{ ...bill.lines[0], image: '/assets/products/island.jpg' }]
+  })
 })
