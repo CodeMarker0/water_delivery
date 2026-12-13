@@ -1,0 +1,24 @@
+# EnvironmentFile carries DB_PASSWORD and MERCHANT_TOKEN. AUTH_MODE may be
+# overridden only after the app's separate WeChat account is configured.
+env_file: ""
+server:
+  addr: 127.0.0.1:9128
+  mode: release
+database:
+  driver: postgres
+  host: 127.0.0.1
+  port: 5432
+  username: water_delivery
+  dbname: water_delivery
+  sslmode: disable
+  max_open_conns: 10
+  max_idle_conns: 3
+  auto_migrate: false
+  seed_catalog: false
+redis:
+  addr: 127.0.0.1:6379
+  db: 5
+auth:
+  mode: catalog
+log:
+  level: info

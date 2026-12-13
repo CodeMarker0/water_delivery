@@ -1,0 +1,1 @@
+water-publish ALL=(root) NOPASSWD: /usr/bin/systemctl restart water-delivery.service

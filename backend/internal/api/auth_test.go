@@ -15,6 +15,23 @@ import (
 
 type stubTransport func(*http.Request) (*http.Response, error)
 
+func TestCatalogOnlyDisablesAllCustomerAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := testAPI{router: New(config.Config{AuthMode: "catalog", MerchantToken: secret()}, nil, nil)}
+	for _, route := range [][2]string{
+		{"POST", "/session"}, {"DELETE", "/session"}, {"GET", "/addresses"},
+		{"GET", "/orders"}, {"POST", "/orders/quote"}, {"POST", "/orders"},
+		{"POST", "/orders/123/cancel"}, {"POST", "/orders/123/receive"},
+	} {
+		var result struct{ Code string }
+		s.check(t, 503, route[0], route[1], secret(), "", gin.H{}, &result)
+		if result.Code != "ordering_disabled" {
+			t.Fatal("customer access must stop before login, Redis or SQL")
+		}
+	}
+	s.check(t, 401, "GET", "/merchant/orders", "", "", nil, nil)
+}
+
 func (f stubTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestWeChatExchange(t *testing.T) {

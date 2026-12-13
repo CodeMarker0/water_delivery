@@ -16,6 +16,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// The release build embeds the source revision and the digest of the public images.
+var Revision = "local"
+var AssetVersion string
+
 type API struct {
 	cfg    config.Config
 	shop   *shop.Service
@@ -45,8 +49,14 @@ func New(cfg config.Config, service *shop.Service, cache *redis.Client) *gin.Eng
 	registerDesk(r)
 	v := r.Group("/api/v1")
 	v.GET("/catalog", a.catalog)
-	v.POST("/session", a.login)
-	user := v.Group("", a.customer)
+	customers := v.Group("")
+	if cfg.AuthMode == "catalog" {
+		customers.Use(func(c *gin.Context) {
+			reject(c, http.StatusServiceUnavailable, "ordering_disabled", "暂未开放下单")
+		})
+	}
+	customers.POST("/session", a.login)
+	user := customers.Group("", a.customer)
 	user.DELETE("/session", a.logout)
 	user.GET("/addresses", a.addresses)
 	user.POST("/addresses", a.saveAddress)
@@ -113,7 +123,7 @@ func (a *API) health(c *gin.Context) {
 		reject(c, 503, "not_ready", "数据库或缓存暂不可用")
 		return
 	}
-	c.JSON(200, gin.H{"status": "ok", "database": a.cfg.DBDriver, "redis": "ok"})
+	c.JSON(200, gin.H{"status": "ok", "database": a.cfg.DBDriver, "redis": "ok", "revision": Revision})
 }
 
 func (a *API) catalog(c *gin.Context) {
@@ -123,7 +133,10 @@ func (a *API) catalog(c *gin.Context) {
 		return
 	}
 	now := a.shop.Now()
-	c.JSON(200, gin.H{"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli()})
+	c.JSON(200, gin.H{
+		"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli(),
+		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion,
+	})
 }
 
 func (a *API) addresses(c *gin.Context) {

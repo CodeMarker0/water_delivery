@@ -1,0 +1,86 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Mini program and deployment tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test tests/*.test.cjs
+      - run: python3 -B -m unittest discover -s deploy
+      - run: bash -n deploy/oracle/install.sh
+
+  backend:
+    name: Go, PostgreSQL, MySQL and Redis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: water
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: water_test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U water -d water_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root
+          MYSQL_DATABASE: water_test
+          MYSQL_USER: water
+          MYSQL_PASSWORD: ci_only
+        ports:
+          - 13306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci_root --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 25
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      WATER_INTEGRATION: "1"
+      REDIS_ADDR: 127.0.0.1:16379
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+      - run: go mod verify && go vet ./...
+      - name: PostgreSQL with race detector
+        env:
+          TEST_DB_DRIVER: postgres
+          TEST_DB_DSN: postgres://water:ci_only@127.0.0.1:15432/water_test?sslmode=disable
+        run: go test -race -count=1 ./...
+      - name: MySQL with race detector
+        env:
+          TEST_DB_DRIVER: mysql
+          TEST_DB_DSN: water:ci_only@tcp(127.0.0.1:13306)/water_test?parseTime=true&charset=utf8mb4
+        run: go test -race -count=1 ./backend/internal/api
+      - name: Build ARM64 package
+        run: python3 -B deploy/package.py "$GITHUB_SHA" "$RUNNER_TEMP/release.zip"

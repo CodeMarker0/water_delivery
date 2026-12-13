@@ -86,6 +86,8 @@ func (r *reader) resolve() (Config, error) {
 		return c, errors.New("invalid REDIS_ADDR")
 	}
 	switch c.AuthMode {
+	case "catalog":
+		// Public products and the authenticated merchant desk only.
 	case "dev":
 		if !net.ParseIP(host).IsLoopback() {
 			return c, errors.New("AUTH_MODE=dev requires a loopback HTTP_ADDR")
@@ -95,7 +97,7 @@ func (r *reader) resolve() (Config, error) {
 			return c, errors.New("WECHAT_APP_ID and WECHAT_APP_SECRET are required for WeChat login")
 		}
 	default:
-		return c, errors.New("AUTH_MODE must be dev or wechat")
+		return c, errors.New("AUTH_MODE must be catalog, dev or wechat")
 	}
 	return c, nil
 }

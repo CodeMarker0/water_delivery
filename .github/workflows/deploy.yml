@@ -1,0 +1,63 @@
+name: Publish water delivery
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: water-delivery-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'CodeMarker0/water_delivery'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment:
+      name: production
+      url: https://water.byterunning.cn/merchant/
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a versioned commit on master
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+      - name: Package server and public images
+        run: python3 -B deploy/package.py "$GITHUB_SHA" "$RUNNER_TEMP/release.zip"
+      - name: Publish through the restricted SSH command
+        env:
+          RELEASE_HOST: ${{ secrets.WATER_SSH_HOST }}
+          HOST_KEY: ${{ secrets.WATER_SSH_HOST_KEY }}
+          RELEASE_KEY: ${{ secrets.WATER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RELEASE_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
+          [[ "$HOST_KEY" =~ ^ssh-ed25519\ [a-zA-Z0-9+/=]+$ ]]
+          credentials=$(mktemp -d)
+          trap 'rm -f "$credentials/key" "$credentials/known_hosts"; rmdir "$credentials"' EXIT
+          printf '%s\n' "$RELEASE_KEY" | tr -d '\r' > "$credentials/key"
+          printf '%s %s\n' "$RELEASE_HOST" "$HOST_KEY" > "$credentials/known_hosts"
+          unset RELEASE_KEY HOST_KEY
+          file="$RUNNER_TEMP/release.zip"
+          digest=$(sha256sum "$file" | cut -d' ' -f1)
+          ssh -F /dev/null -T -i "$credentials/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$credentials/known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 "water-publish@$RELEASE_HOST" \
+            "publish $GITHUB_SHA $digest" < "$file"
+      - name: Verify public service through Cloudflare
+        run: python3 -B deploy/smoke.py "$GITHUB_SHA"

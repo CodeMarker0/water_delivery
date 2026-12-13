@@ -36,6 +36,11 @@ func TestModeRestrictions(t *testing.T) {
 	if _, err = FromEnv(); err == nil {
 		t.Fatal("WeChat login should require credentials")
 	}
+	t.Setenv("AUTH_MODE", "catalog")
+	if _, err = FromEnv(); err != nil {
+		t.Fatal("catalog mode must work before WeChat registration", err)
+	}
+	t.Setenv("AUTH_MODE", "wechat")
 	t.Setenv("WECHAT_APP_ID", "wx-example")
 	t.Setenv("WECHAT_APP_SECRET", "fake-example")
 	if _, err = FromEnv(); err != nil {

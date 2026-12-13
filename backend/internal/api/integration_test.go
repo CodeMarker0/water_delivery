@@ -148,6 +148,24 @@ func (s *testAPI) login(t *testing.T) loginResult {
 	return user
 }
 
+func TestPublicCatalog(t *testing.T) {
+	s := setup(t)
+	s.cfg.AuthMode = "catalog"
+	s.router = New(s.cfg, shop.New(s.db), s.cache)
+	var data struct {
+		Products        []shop.Product
+		OrderingEnabled *bool
+		AssetVersion    *string
+	}
+	s.check(t, 200, "GET", "/catalog", "", "", nil, &data)
+	if len(data.Products) < 1 || data.OrderingEnabled == nil || *data.OrderingEnabled || data.AssetVersion == nil {
+		t.Fatal("invalid public catalog")
+	}
+	s.check(t, 503, "POST", "/session", "", "", gin.H{}, nil)
+	s.check(t, 401, "GET", "/merchant/orders", "", "", nil, nil)
+	s.check(t, 200, "GET", "/merchant/orders", s.merchant, "", nil, nil)
+}
+
 func TestOrderAPI(t *testing.T) {
 	s := setup(t)
 	user, other := s.login(t), s.login(t)

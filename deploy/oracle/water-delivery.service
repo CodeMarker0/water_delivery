@@ -1,0 +1,36 @@
+[Unit]
+Description=Water delivery API and merchant desk
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=water-delivery
+Group=water-delivery
+WorkingDirectory=/srv/water-delivery/app/current
+EnvironmentFile=/etc/water-delivery/server.env
+EnvironmentFile=-/etc/water-delivery/wechat.env
+EnvironmentFile=-/run/water-delivery-init.env
+ExecStart=/srv/water-delivery/app/current/water -c /etc/water-delivery/config.yaml
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/etc/lxg -/data/storage -/etc/nginx/ssl
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
