@@ -214,7 +214,7 @@ func (a *API) quote(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, result)
+	c.JSON(200, quoteView(c, result))
 }
 
 func (a *API) place(c *gin.Context) {
@@ -231,7 +231,7 @@ func (a *API) place(c *gin.Context) {
 	if replay {
 		status = 200
 	}
-	c.JSON(status, order)
+	c.JSON(status, orderView(c, order))
 }
 
 func (a *API) orders(c *gin.Context) {
@@ -246,7 +246,7 @@ func (a *API) orders(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"orders": rows, "offset": offset, "limit": limit})
+	c.JSON(200, gin.H{"orders": orderViews(c, rows), "offset": offset, "limit": limit})
 }
 
 func (a *API) detail(c *gin.Context) {
@@ -255,7 +255,7 @@ func (a *API) detail(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, order)
+	c.JSON(200, orderView(c, order))
 }
 
 func (a *API) change(action string) gin.HandlerFunc {
@@ -265,6 +265,6 @@ func (a *API) change(action string) gin.HandlerFunc {
 			fail(c, err)
 			return
 		}
-		c.JSON(200, order)
+		c.JSON(200, orderView(c, order))
 	}
 }

@@ -68,7 +68,7 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 		if err != nil {
 			return err
 		}
-		x, err := computeBenefits(tx, owner, in.Purchase, &q, now.UnixMilli(), true)
+		x, err := computeBenefits(tx, owner, in.Purchase, &q, now.UnixMilli(), &m)
 		if err != nil {
 			return err
 		}

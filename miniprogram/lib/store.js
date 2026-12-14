@@ -45,6 +45,13 @@ function read() {
   return cache
 }
 
+function forgetAccount() {
+  const state = read()
+  if (!source) return
+  activeAddress = undefined
+  Object.assign(state, { addresses: [], addressesLoaded: false, orders: [], hasMore: false, summary: null })
+}
+
 function save(update) {
   const next = { ...read(), ...update }
   try {
@@ -143,6 +150,6 @@ function finish(id, next, now = Date.now()) {
 }
 
 module.exports = {
-  read, profile, currentAddress, selectAddress, putAddress, removeAddress, mask,
+  read, forgetAccount, profile, currentAddress, selectAddress, putAddress, removeAddress, mask,
   updateCart, emptyCart, submit, present, getOrder, finish
 }

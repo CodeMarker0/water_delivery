@@ -9,8 +9,18 @@ let catalogRequest
 let catalogHost
 let orderingEnabled
 let listVersion = 0
+let addressVersion = 0
+let memberVersion = 0
 
 const catalogOnly = () => enabled() && catalogHost === api.origin() && orderingEnabled === false
+
+function forgetAccount() {
+  ++memberVersion
+  ++addressVersion
+  ++listVersion
+  store.forgetAccount()
+  share.setMember('')
+}
 
 async function canOrder() {
   if (api.mode() === 'production' && catalogHost !== api.origin()) await loadCatalog()
@@ -22,7 +32,13 @@ async function fetchData(path, options) {
   const host = api.origin()
   if (path !== '/catalog' && !(await canOrder())) throw new Error('暂未开放下单')
   if (api.origin() !== host) throw new Error('数据源已切换')
-  const response = await api.request(path, options)
+  let response
+  try {
+    response = await api.request(path, options)
+  } catch (error) {
+    if (host === api.origin() && error.status === 401) forgetAccount()
+    throw error
+  }
   if (api.origin() !== host) throw new Error('数据源已切换')
   return response
 }
@@ -39,6 +55,7 @@ function loadCatalog() {
     catalog.applyProducts(data.products, data.rules, base)
     catalogHost = host
     orderingEnabled = data.orderingEnabled !== false
+    if (!orderingEnabled) forgetAccount()
     return days
   }).finally(() => {
     if (catalogRequest && catalogRequest.promise === promise) catalogRequest = null
@@ -48,13 +65,26 @@ function loadCatalog() {
 }
 
 async function addresses() {
+  const version = ++addressVersion
   const data = await fetchData('/addresses')
-  store.read().addresses = data.addresses
+  if (version !== addressVersion) return
+  Object.assign(store.read(), { addresses: data.addresses, addressesLoaded: true })
 }
 
 async function me() {
+  const version = ++memberVersion
   const info = await fetchData('/me')
-  share.setMember(info.referral)
+  if (!Number.isSafeInteger(info.member.balance) || info.member.balance < 0) throw new Error('余额暂时不可用，请稍后重试')
+  if (version === memberVersion) {
+    // The current service's in-memory store is discarded on a source change.
+    // Never persist account details, or use this display snapshot to charge an order.
+    const { code, role, balance } = info.member
+    const state = store.read()
+    const prior = state.summary && state.summary.member
+    const member = prior && prior.code === code && prior.role === role ? prior : { code, role }
+    state.summary = { member, balance: catalog.money(balance), couponCount: info.coupons.length }
+    share.setMember(info.referral)
+  }
   // A linked invitation is optional and must never break ordinary checkout.
   try { await share.attribute(fetchData) } catch {}
   return info
@@ -65,6 +95,7 @@ async function putAddress(id, contact, isDefault, pick) {
   const address = await fetchData(path, {
     method: id ? 'PUT' : 'POST', data: { ...contact, isDefault }
   })
+  ++addressVersion
   const state = store.read()
   const others = state.addresses.filter(a => a.id !== address.id)
   if (address.isDefault) others.unshift(address)
@@ -75,14 +106,15 @@ async function putAddress(id, contact, isDefault, pick) {
 
 async function deleteAddress(id) {
   await fetchData('/addresses/' + encodeURIComponent(id), { method: 'DELETE' })
+  ++addressVersion
   const state = store.read()
   state.addresses = state.addresses.filter(item => item.id !== id)
 }
 
 function receipt(data) {
   const extra = data.extra || {}
-  const walletPaid = (extra.principalPaid || 0) + (extra.giftPaid || 0)
   const due = extra.cashDue === undefined ? data.total : extra.cashDue
+  const walletPaid = extra.walletPaid === undefined ? data.total - due : extra.walletPaid
   const items = {}
   let count = 0
   let barrels = 0
@@ -136,7 +168,13 @@ async function detail(id) {
 }
 
 async function finish(id, action) {
-  return remember(await fetchData('/orders/' + encodeURIComponent(id) + '/' + action, { method: 'POST' }))
+  const order = remember(await fetchData('/orders/' + encodeURIComponent(id) + '/' + action, { method: 'POST' }))
+  if (action === 'cancel') refreshBenefits(order)
+  return order
+}
+
+function refreshBenefits(order) {
+  if (order.bill.walletPaid !== '0' || order.bill.discount !== '0') me().catch(() => {})
 }
 
 function attemptKey() {
@@ -159,6 +197,7 @@ async function submit(page) {
   if (!page.attempt || page.attempt.signature !== signature) page.attempt = { key: attemptKey(), signature }
   const confirmed = await fetchData('/orders', { method: 'POST', data, key: page.attempt.key })
   const order = remember(confirmed)
+  refreshBenefits(order)
   if (fromCart) store.emptyCart()
   return order
 }

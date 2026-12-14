@@ -49,11 +49,27 @@ func (a *API) startRecharge(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Amount int64 `json:"amount"`
-		Bonus  int64 `json:"bonus"`
+		Amount int64  `json:"amount"`
+		Bonus  *int64 `json:"bonus"`
+		Credit *int64 `json:"credit"`
 	}
 	if !bind(c, &in) {
 		return
+	}
+	// Both client generations confirm the offer they saw. StartRecharge
+	// compares it with the server's configuration inside the transaction.
+	var bonus int64
+	if totalWallet(c) {
+		if in.Bonus != nil || in.Amount <= 0 || in.Credit == nil || *in.Credit < in.Amount {
+			fail(c, shop.Invalid)
+			return
+		}
+		bonus = *in.Credit - in.Amount
+	} else if in.Credit != nil {
+		fail(c, shop.Invalid)
+		return
+	} else if in.Bonus != nil {
+		bonus = *in.Bonus
 	}
 	ctx := c.Request.Context()
 	id := scope(c).CustomerID
@@ -67,13 +83,13 @@ func (a *API) startRecharge(c *gin.Context) {
 		reject(c, 401, "login_required", "请重新登录后充值")
 		return
 	}
-	r, err := a.shop.StartRecharge(ctx, id, c.GetHeader("Idempotency-Key"), in.Amount, in.Bonus)
+	r, err := a.shop.StartRecharge(ctx, id, c.GetHeader("Idempotency-Key"), in.Amount, bonus)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	if r.State != "pending" {
-		c.JSON(200, gin.H{"recharge": r})
+		c.JSON(200, gin.H{"recharge": rechargeView(c, r)})
 		return
 	}
 	params, _, err := a.pay.api.PrepayWithRequestPayment(ctx, jsapi.PrepayRequest{
@@ -86,7 +102,7 @@ func (a *API) startRecharge(c *gin.Context) {
 		reject(c, 502, "prepay_failed", "微信支付暂时不可用，请稍后重试")
 		return
 	}
-	c.JSON(200, gin.H{"recharge": r, "payment": params})
+	c.JSON(200, gin.H{"recharge": rechargeView(c, r), "payment": params})
 }
 
 func (a *API) rechargeStatus(c *gin.Context) {
@@ -123,7 +139,7 @@ func (a *API) rechargeStatus(c *gin.Context) {
 			}
 		}
 	}
-	c.JSON(200, r)
+	c.JSON(200, rechargeView(c, r))
 }
 
 func value(p *string) string {

@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { computeBill, vouchers } = require('../miniprogram/lib/benefits')
+const { computeBill, applyQuote, vouchers } = require('../miniprogram/lib/benefits')
 const { summarize } = require('../miniprogram/lib/catalog')
 const { renderOrder, fen } = require('../miniprogram/lib/work')
 const share = require('../miniprogram/lib/share')
@@ -18,7 +18,7 @@ function instance(page) {
 }
 const e = (id, delta) => ({ currentTarget: { dataset: { id, delta } } })
 const account = {
-  member: { principal: 1000, gift: 1800, role: 'customer' },
+  member: { balance: 2800, role: 'customer' },
   coupons: [{ id: 'coupon', amount: 500, minimum: 1500, expiresAt: Date.parse('2026-12-31T20:30:00Z') }]
 }
 
@@ -39,16 +39,33 @@ test('default return quantity follows the cart and explicit zero survives quanti
   assert.equal(page.data.bill.returns, 0)
 })
 
-test('coupon, principal and gift have different eligibility and use integer cents', () => {
-  const bill = computeBill(summarize({ island: 1 }, 0), account, 'coupon', true)
+test('checkout uses total cents and asks the station for deposit eligibility only when needed', () => {
+  const pending = computeBill(summarize({ island: 1 }, 0), account, 'coupon', true)
+  assert.equal(pending.needsQuote, true)
+  assert.equal(pending.cashDue, '—')
+  const quote = { total: 4300, subtotal: 1800, returns: 0, extra: { discount: 500, walletPaid: 2300, cashDue: 2000 } }
+  const bill = applyQuote(pending, quote, account.member.balance)
+  assert.equal(bill.depositLimited, true)
+  assert.throws(() => applyQuote(pending, { ...quote, total: 1000 }, 2800), /重新确认/)
+  assert.throws(() => applyQuote(pending, { ...quote, extra: { ...quote.extra, cashDue: -1 } }, 2800), /重新确认/)
+  assert.throws(() => applyQuote(pending, quote, 1999), /重新确认/)
   assert.equal(bill.discount, '5')
   assert.equal(bill.walletPaid, '23')
   assert.equal(bill.total, '43')
   assert.equal(bill.cashDue, '20')
   assert.equal(bill.method, '余额及货到付款')
   const free = computeBill(summarize({ island: 1 }), account, 'coupon', true)
+  assert.equal(free.needsQuote, false)
   assert.equal(free.cashDue, '0')
   assert.equal(free.walletCents, 1300)
+  const partial = computeBill(summarize({ island: 2 }, 0), account, 'coupon', true)
+  assert.equal(partial.needsQuote, false)
+  assert.equal(partial.walletCents, 2800)
+  assert.equal(partial.cashDue, '63')
+  const off = computeBill(summarize({ island: 1 }, 0), account, 'coupon', false)
+  assert.equal(off.needsQuote, false)
+  assert.equal(off.walletCents, 0)
+  assert.equal(off.cashDue, '43')
   const tooSmall = computeBill(summarize({ spring: 1 }), account, 'coupon', false)
   assert.equal(tooSmall.discount, '0')
   assert.equal(tooSmall.couponId, '')

@@ -14,13 +14,19 @@
 
 以下截图来自微信开发者工具。员工页面使用隔离测试库的示例订单，钱包使用模拟余额与优惠券。截图过程没有真实支付或发券。
 
+「我的」先留好会员编号和余额卡片的位置，返回时保留本次会话的数值并在后台刷新。顾客查看总余额和每笔净变动，水站可在经营流水里核对分摊金额。
+
+| 首次打开，等待余额 | 账户加载完成 | 余额明细 | 优惠券 |
+| :---: | :---: | :---: | :---: |
+| ![加载中的个人页](preview/station/profile-loading.png) | ![个人页](preview/station/profile.png) | ![钱包收支](preview/station/wallet.png) | ![我的优惠券](preview/station/coupons.png) |
+
 | 老板工作台 | 送水工接单 | 指派配送人 | 商品管理 |
 | :---: | :---: | :---: | :---: |
 | ![老板工作台](preview/station/boss-panel.png) | ![送水工工作台](preview/station/courier.png) | ![选择同事配送](preview/station/assign.png) | ![商品上下架](preview/station/goods.png) |
 
-| 默认等量换桶 | 使用优惠券 | 余额抵扣 | 我的钱包 |
+| 默认等量换桶 | 使用优惠券 | 余额抵扣 | 员工入口 |
 | :---: | :---: | :---: | :---: |
-| ![两桶默认退两桶](preview/station/exchange.png) | ![选择优惠券](preview/station/coupon-select.png) | ![余额结算](preview/station/use-benefits.png) | ![钱包与礼券](preview/station/wallet.png) |
+| ![两桶默认退两桶](preview/station/exchange.png) | ![选择优惠券](preview/station/coupon-select.png) | ![余额结算](preview/station/use-benefits.png) | ![仅授权成员可见的工作台入口](preview/station/staff-profile.png) |
 
 ## 线上联调实测
 

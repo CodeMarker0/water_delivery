@@ -5,7 +5,7 @@ const ui = require('../../lib/ui')
 const sheet = require('../../lib/sheet')
 const remote = require('../../lib/remote')
 const catalog = require('../../lib/catalog')
-const { computeBill, vouchers } = require('../../lib/benefits')
+const { computeBill, applyQuote, vouchers } = require('../../lib/benefits')
 
 Page({
   data: {
@@ -38,6 +38,7 @@ Page({
   },
 
   async synchronize() {
+    this.quoteRequest = null
     this.setData({ loading: true, error: '' })
     try {
       const days = await remote.loadCatalog()
@@ -47,11 +48,11 @@ Page({
       const { items } = this.data
       const updated = this.calculate(items)
       if (Object.keys(items).length !== updated.lines.length) throw new Error('商品已下架，请返回重新选择')
-      this.setData({
-        days, slot, bill: updated, address: store.currentAddress(), loading: false,
+      return this.setBill(updated, {
+        days, slot, address: store.currentAddress(), loading: false,
         limit: catalog.limit, depositAmount: catalog.depositAmount,
         coupons: vouchers(account.coupons), couponId: updated.couponId, couponCount: account.coupons.length,
-        balance: catalog.money(account.member.principal + account.member.gift)
+        balance: catalog.money(account.member.balance)
       })
     } catch (error) {
       this.setData({ loading: false, error: error.message })
@@ -64,18 +65,32 @@ Page({
   calculate(items, couponId = this.data.couponId, useWallet = this.data.useWallet) {
     return computeBill(summarize(items, this.manualReturns), this.account, couponId, useWallet)
   },
+  async setBill(bill, patch = {}) {
+    const request = this.quoteRequest = {}
+    this.setData({ ...patch, bill, quoteError: '' })
+    if (!bill.needsQuote) return
+    const { items, slot } = this.data
+    const data = { items, returns: bill.returns, slotId: slot.id, couponId: bill.couponId, useWallet: true }
+    try {
+      const quote = await remote.fetchData('/orders/quote', { method: 'POST', data })
+      if (this.closed || this.quoteRequest !== request) return
+      this.setData({ bill: applyQuote(this.data.bill, quote, this.account.member.balance) })
+    } catch (error) {
+      if (!this.closed && this.quoteRequest === request) this.setData({ quoteError: error.message })
+    }
+  },
   chooseCoupon() { if (!this.data.sending) this.showSheet('coupon') },
   selectCoupon(event) {
     const id = event.currentTarget.dataset.id || ''
     const bill = this.calculate(this.data.items, id)
     if (id && !bill.couponId) return ui.toast('商品金额未达到使用门槛')
-    this.setData({ bill, couponId: id })
+    this.setBill(bill, { couponId: id })
     this.closeSheet()
   },
   toggleWallet(event) {
     if (this.data.sending) return
     const useWallet = event.detail.value
-    this.setData({ useWallet, bill: this.calculate(this.data.items, this.data.couponId, useWallet) })
+    return this.setBill(this.calculate(this.data.items, this.data.couponId, useWallet), { useWallet })
   },
 
   imageError(event) {
@@ -95,15 +110,14 @@ Page({
     if (id === 'returns') {
       const next = summarize(items, bill.returns + amount)
       if (next.returns !== bill.returns) this.manualReturns = next.returns
-      this.setData({ bill: this.calculate(items) })
-      return
+      return this.setBill(this.calculate(items))
     }
     const qty = items[id] + amount
     if (qty < 1 || qty > this.data.limit) return
     const updated = step(items, id, amount)
     const next = this.calculate(updated)
     if (this.data.couponId && !next.couponId) ui.toast('未达到门槛，已取消用券')
-    this.setData({ items: updated, bill: next, couponId: next.couponId || '' })
+    return this.setBill(next, { items: updated, couponId: next.couponId || '' })
   },
 
   chooseTime() {
@@ -117,7 +131,9 @@ Page({
   },
   changeSlot(event) {
     const slot = findSlot(this.data.days, event.currentTarget.dataset.id)
-    if (slot) this.setData({ slot, sheet: '' })
+    if (!slot) return
+    if (this.data.bill.needsQuote) return this.setBill(this.data.bill, { slot, sheet: '' })
+    this.setData({ slot, sheet: '' })
   },
 
   depositInfo() { this.showSheet('deposit') },
@@ -128,7 +144,7 @@ Page({
 
   async submit() {
     const { sending, address, items, slot, bill, note, fromCart, online, loading, error } = this.data
-    if (sending || loading || error || !bill.count) return
+    if (sending || loading || error || !bill.count || bill.needsQuote) return
     if (!address) return this.chooseAddress()
     if (!online && !findSlot(deliveryDays(), slot.id)) {
       ui.toast('请重新选择可用时段')

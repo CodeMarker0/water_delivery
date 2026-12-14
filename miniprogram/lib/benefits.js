@@ -14,8 +14,16 @@ function vouchers(coupons) {
   }))
 }
 
-// The server validates the coupon, balance and total in the order transaction.
-// Keep cents until rendering, and never let a gift offset the barrel deposit.
+function paidBill(bill, paid) {
+  const due = bill.totalCents - paid
+  return {
+    ...bill, needsQuote: false, walletPaid: money(paid), walletCents: paid, cashDue: money(due),
+    method: paid ? (due ? '余额及货到付款' : '余额支付') : (due ? '货到付款' : '无需付款')
+  }
+}
+
+// Only the server knows how much of a refundable deposit the balance can cover.
+// Regular exchanges are calculated locally and rechecked in the order transaction.
 function computeBill(bill, account, couponId, useWallet) {
   if (!account) return bill
   const { member, coupons } = account
@@ -23,16 +31,26 @@ function computeBill(bill, account, couponId, useWallet) {
   const deposit = Math.round(Number(bill.deposit) * 100)
   const chosen = coupons.find(c => c.id === couponId && c.minimum <= subtotal)
   const discount = chosen ? Math.min(subtotal, chosen.amount) : 0
-  const gift = useWallet ? Math.min(member.gift, subtotal - discount) : 0
   const total = subtotal + deposit - discount
-  const principal = useWallet ? Math.min(member.principal, total - gift) : 0
-  const due = total - principal - gift
-  return {
+  const next = {
     ...bill, couponId: chosen ? chosen.id : '', discount: money(discount),
-    walletPaid: money(principal + gift), walletCents: principal + gift,
-    total: money(total), cashDue: money(due), subtotalCents: subtotal,
-    method: principal + gift ? (due ? '余额及货到付款' : '余额支付') : (due ? '货到付款' : '无需付款')
+    total: money(total), totalCents: total, subtotalCents: subtotal
   }
+  const paid = useWallet ? Math.min(total, member.balance) : 0
+  if (paid > subtotal - discount) {
+    return { ...next, needsQuote: true, walletPaid: '—', cashDue: '—', method: '待确认' }
+  }
+  return paidBill(next, paid)
 }
 
-module.exports = { computeBill, stamp, vouchers }
+function applyQuote(bill, quote, balance) {
+  const { walletPaid, cashDue } = quote.extra || {}
+  if (!Number.isSafeInteger(walletPaid) || walletPaid < 0 || walletPaid > Math.min(balance, bill.totalCents) ||
+      quote.total !== bill.totalCents || quote.subtotal !== bill.subtotalCents || quote.returns !== bill.returns ||
+      quote.total - walletPaid !== cashDue || money(quote.extra.discount) !== bill.discount) {
+    throw new Error('金额已变化，请重新确认')
+  }
+  return { ...paidBill(bill, walletPaid), depositLimited: walletPaid < Math.min(balance, bill.totalCents) }
+}
+
+module.exports = { computeBill, applyQuote, stamp, vouchers }

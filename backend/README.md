@@ -85,6 +85,10 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 服务状态通过 `GET /healthz` 检查。下表路径统一加 `/api/v1` 前缀。顾客请求使用 `Authorization: Bearer <token>`，商家接口使用 `Authorization: Bearer <MERCHANT_TOKEN>`。请求体为 JSON。金额使用人民币分，时间戳为毫秒，预约按上海时间计算。
 
+从体验版 0.2.1 起，小程序发送 `X-Wallet-View: total`。顾客接口返回合计金额，会员余额为 `member.balance`，流水变动为 `amount`，变动后余额为 `balance`，订单抵扣和到付分别为 `extra.walletPaid` 和 `extra.cashDue`。创建充值单时提交 `amount` 和 `credit`，分别确认实付和预计到账金额。服务端核对已配置的套餐。未带此请求头的旧客户端仍使用原有 v1 响应，后台对账和员工授权不受请求头影响。
+
+含押金的订单若可能使用余额支付押金，小程序先请求 `/orders/quote` 获取本单可抵扣金额。提交订单仍须带上确认过的 `expectedTotal` 和 `expectedWallet`。服务在事务中锁定会员、重新计价并保存[扣款分摊和退款依据](../deploy/station.md#结算活动和账目)。
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/catalog` | 公开商品、计价规则、服务器时间和当前可用时段 |
@@ -94,7 +98,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | PUT / DELETE | `/addresses/:id` | 仅允许修改或删除自己的地址 |
 | GET | `/me` | 当前会员、角色、可用优惠券、活动和能力开关 |
 | POST | `/referral` | 在首次下单前关联独立的推荐标识 |
-| GET | `/wallet/entries` | 本人本金和赠金流水 |
+| GET | `/wallet/entries` | 本人余额流水，包含充值、抵扣和取消订单退回 |
 | POST / GET | `/wallet/recharges`、`/wallet/recharges/:id` | 按服务端套餐发起微信充值或查询本人充值单 |
 | POST | `/pay/notify` | 仅配置微信支付后启用，使用平台签名验签及 API v3 解密 |
 | POST | `/orders/quote` | 提交 `items`、`returns`、`slotId` 和可选抵扣信息，返回商品明细与计价 |

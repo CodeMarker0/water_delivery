@@ -4,19 +4,30 @@
   background: linear-gradient(150deg,#76b7ff,#1367d4);
   color: #fff; font-size: 56rpx; font-weight: 500; margin-right: 28rpx;
 }
-.profile-name { font-size: 42rpx; font-weight: 650; margin-bottom: 6rpx; }
-.profile-phone { font-size: 28rpx; }
+.avatar.waiting { background: #e7eaf0; }
+.profile-head { height: 60rpx; margin-bottom: 6rpx; }
+.profile-name { font-size: 42rpx; font-weight: 650; }
+.profile-phone { font-size: 28rpx; height: 40rpx; }
 .cell { min-height: 112rpx; }
 .cell-icon { margin-right: 26rpx; }
 .version { margin-top: 54rpx; color: #878b94; font-size: 24rpx; text-align: center; }
 .help-content { max-height: 46vh; }
 .help-text { font-size: 29rpx; margin: 18rpx 0; }
-.customer-code { font-size: 23rpx; color: #656c79; margin-top: 6rpx; padding: 5rpx 0; }
+.customer-code { font-size: 23rpx; color: #656c79; margin-top: 6rpx; height: 42rpx; }
 .customer-code image { width: 27rpx; height: 27rpx; margin-left: 10rpx; }
-.station-link { padding: 30rpx 32rpx; margin-bottom: 22rpx; border-radius: 32rpx; background: #e4efff; font-weight: 600; }
+.station-link { background: #e4efff; border-radius: 36rpx; padding: 11rpx 12rpx 11rpx 22rpx; font-size: 25rpx; font-weight: 550; }
+.station-link .chevron { width: 26rpx; height: 26rpx; margin-left: 3rpx; }
 .assets { padding: 30rpx 42rpx; }
 .assets .coupon-side { padding-left: 48rpx; border-left: 1rpx solid var(--line); }
 .wallet-label { font-size: 26rpx; }
-.asset-value { margin-top: 5rpx; font-size: 44rpx; font-weight: 650; line-height: 1.2; }
+.stale { margin-left: 12rpx; font-size: 22rpx; }
+.asset-value { margin-top: 5rpx; font-size: 44rpx; font-weight: 650; height: 54rpx; line-height: 54rpx; white-space: nowrap; }
 .asset-value text { font-size: 26rpx; font-weight: 500; }
+.placeholder { background: #e7e8ec; border-radius: 8rpx; }
+.name-bar { width: 126rpx; height: 36rpx; }
+.phone-bar { width: 190rpx; height: 24rpx; }
+.code-bar { width: 265rpx; height: 20rpx; }
+.asset-value .placeholder { display: inline-block; vertical-align: middle; height: 32rpx; background: #eef0f3; }
+.balance-bar { width: 108rpx; }
+.count-bar { width: 64rpx; }
 .share-row { width: 100%; text-align: left; justify-content: flex-start; }

@@ -3,25 +3,38 @@
 <template is="section-header" data="{{nav,title:'我的'}}" />
 <view class="page-body">
   <view class="identity row">
-    <view class="avatar center">{{initial}}</view>
+    <view class="avatar center {{identityPending ? 'waiting' : ''}}">{{identityPending ? '' : initial}}</view>
     <view class="fill">
-      <view class="profile-name">{{profile.name}}</view>
-      <view class="profile-phone muted">{{masked}}</view>
-      <view class="row customer-code" bindtap="copyCode" wx:if="{{member}}" hover-class="pressed">
-        会员编号 {{member.code}}<image src="/assets/icons/copy.png" />
+      <view class="split profile-head">
+        <view class="profile-name fill truncate"><view wx:if="{{identityPending}}" class="placeholder name-bar"></view><block wx:else>{{name}}</block></view>
+        <view wx:if="{{member && (member.role === 'owner' || member.role === 'courier')}}" class="station-link row blue" bindtap="work" hover-class="pressed">
+          水站工作台<template is="chevron" />
+        </view>
+      </view>
+      <view class="profile-phone muted row"><view wx:if="{{identityPending}}" class="placeholder phone-bar"></view><block wx:else>{{masked}}</block></view>
+      <view class="row customer-code" bindtap="copyCode" wx:if="{{showAssets}}" hover-class="pressed">
+        <block wx:if="{{member}}">会员编号 {{member.code}}<image src="/assets/icons/copy.png" /></block>
+        <text wx:elif="{{unavailable}}" class="blue">加载失败，点此重试</text>
+        <view wx:else class="placeholder code-bar"></view>
       </view>
     </view>
   </view>
-  <view wx:if="{{member && member.role !== 'customer'}}" class="station-link split" bindtap="work" hover-class="pressed">
-    <view class="row"><image class="cell-icon" src="/assets/icons/truck.png" />水站工作台</view>
-    <view class="row label blue">{{member.role === 'owner' ? '老板' : '送水工'}} · 进入</view>
-  </view>
-  <view wx:if="{{member}}" class="group row assets">
+  <view wx:if="{{showAssets}}" class="group row assets">
     <view class="fill" data-tab="balance" bindtap="wallet" hover-class="pressed">
-      <view class="wallet-label muted">水站余额</view><view class="asset-value digit"><text>¥ </text>{{balance}}</view>
+      <view class="wallet-label muted">水站余额<text class="stale" wx:if="{{member && unavailable}}">未更新</text></view>
+      <view class="asset-value digit">
+        <block wx:if="{{member}}"><text>¥ </text>{{balance}}</block>
+        <text wx:elif="{{unavailable}}" class="muted">—</text>
+        <view wx:else class="placeholder balance-bar"></view>
+      </view>
     </view>
     <view class="fill coupon-side" data-tab="coupons" bindtap="wallet" hover-class="pressed">
-      <view class="wallet-label muted">优惠券</view><view class="asset-value digit">{{couponCount}}<text> 张</text></view>
+      <view class="wallet-label muted">优惠券</view>
+      <view class="asset-value digit">
+        <block wx:if="{{member}}">{{couponCount}}<text> 张</text></block>
+        <text wx:elif="{{unavailable}}" class="muted">—</text>
+        <view wx:else class="placeholder count-bar"></view>
+      </view>
     </view>
   </view>
   <view class="group" wx:if="{{!catalogOnly}}">
@@ -34,7 +47,7 @@
     <view class="cell" bindtap="addresses" hover-class="pressed">
       <image class="cell-icon" src="/assets/icons/location.png" />
       <text class="cell-title">收货地址</text>
-      <text class="cell-value muted label">{{count ? count + ' 个地址' : '去添加'}}</text>
+      <text class="cell-value muted label">{{count ? count + ' 个地址' : (identityPending ? '' : '去添加')}}</text>
       <template is="chevron" />
     </view>
   </view>

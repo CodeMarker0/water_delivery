@@ -30,7 +30,7 @@ function send(host, path, method, data, headers) {
   return new Promise((resolve, reject) => {
     wx.request({
       url: host + '/api/v1' + path, method, data,
-      header: { 'content-type': 'application/json', ...headers }, timeout: 10000,
+      header: { 'content-type': 'application/json', 'X-Wallet-View': 'total', ...headers }, timeout: 10000,
       success(res) {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
         const payload = res.data || {}

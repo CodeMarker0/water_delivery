@@ -56,7 +56,8 @@ func (a *API) me(c *gin.Context) {
 	if b.Member.Role != shop.RoleCustomer && b.Member.Recipient != "" {
 		template = a.cfg.TemplateID
 	}
-	c.JSON(200, gin.H{"member": b.Member, "coupons": b.Coupons, "offer": b.Offer, "referral": b.Referral, "paymentEnabled": a.pay != nil, "templateId": template})
+	member, offer := walletOverview(c, b)
+	c.JSON(200, gin.H{"member": member, "coupons": b.Coupons, "offer": offer, "referral": b.Referral, "paymentEnabled": a.pay != nil, "templateId": template})
 }
 
 func (a *API) refer(c *gin.Context) {
@@ -205,7 +206,7 @@ func (a *API) entries(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"entries": rows, "limit": limit, "offset": offset})
+	c.JSON(200, gin.H{"entries": walletEntries(c, rows), "limit": limit, "offset": offset})
 }
 
 func (a *API) recharges(c *gin.Context) {

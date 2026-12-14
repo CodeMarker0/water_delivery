@@ -1,4 +1,5 @@
 const remote = require('../../lib/remote')
+const store = require('../../lib/store')
 const ui = require('../../lib/ui')
 const api = require('../../lib/api')
 const { money } = require('../../lib/catalog')
@@ -6,10 +7,9 @@ const { stamp, vouchers } = require('../../lib/benefits')
 
 const labels = { recharge: '微信充值', spend: '订单抵扣', refund: '取消订单退回' }
 function present(e) {
-  const delta = e.principal + e.gift
+  const delta = e.amount
   return { id: e.id, label: labels[e.kind] || '余额变动', positive: delta > 0, time: stamp(e.createdAt),
-    amount: (delta > 0 ? '+' : '−') + money(Math.abs(delta)), balance: money(e.balance),
-    note: e.gift ? '含赠金 ¥' + money(Math.abs(e.gift)) : '' }
+    amount: (delta > 0 ? '+' : '−') + money(Math.abs(delta)), balance: money(e.balance) }
 }
 
 function pay(params) {
@@ -22,12 +22,16 @@ function pay(params) {
 }
 
 Page({
-  data: { tab: 'balance', coupons: [], entries: [], balance: '0', busy: false },
+  data: { tab: 'balance', coupons: [], entries: [], balance: '—', couponCount: null, busy: false },
   back: ui.back,
   onLoad(options) {
-    this.setData({ nav: ui.metrics(), tab: options.tab === 'coupons' ? 'coupons' : 'balance' })
+    const snapshot = store.read().summary
+    this.setData({
+      nav: ui.metrics(), tab: options.tab === 'coupons' ? 'coupons' : 'balance',
+      balance: snapshot ? snapshot.balance : '—', couponCount: snapshot ? snapshot.couponCount : null
+    })
   },
-  onShow() { this.refresh() },
+  onShow() { return this.refresh() },
   choose(event) { this.setData({ tab: event.currentTarget.dataset.tab }) },
   home() { ui.tab('home') },
   async refresh() {
@@ -42,12 +46,15 @@ Page({
       this.setData({
         ready: true, error: '', coupons: vouchers(account.coupons), couponCount: account.coupons.length,
         hasEntries: ledger.entries.length > 0,
-        principal: money(member.principal), gift: money(member.gift), balance: money(member.principal + member.gift),
+        balance: money(member.balance),
         enabled: account.paymentEnabled && offer.recharge > 0,
-        recharge: money(offer.recharge), bonus: money(offer.bonus), pending: !!(pending && pending.id),
+        recharge: money(offer.recharge), credit: money(offer.credit), pending: !!(pending && pending.id),
         entries: ledger.entries.map(present), more: ledger.entries.length === 30
       })
-    } catch (error) { this.setData({ error: error.message }) }
+    } catch (error) {
+      this.setData({ error: error.message, enabled: false })
+      if (error.status === 401) this.setData({ balance: '—', couponCount: null, ready: false, pending: false, entries: [], coupons: [] })
+    }
     finally { this.refreshing = false }
   },
   async loadMore() {
@@ -88,7 +95,7 @@ Page({
     if (this.data.busy || !this.data.enabled) return
     wx.showModal({
       title: '确认充值 ¥' + this.data.recharge + '？',
-      content: '充值仅用于本水站消费。' + (this.offer.bonus ? '另赠 ¥' + this.data.bonus + '，赠金不可抵扣押金。' : ''),
+      content: '预计到账 ¥' + this.data.credit + '，仅用于本水站消费。',
       confirmText: '微信支付', confirmColor: '#087af6',
       success: res => { if (res.confirm) this.begin() }
     })
@@ -97,10 +104,10 @@ Page({
     if (this.data.busy || !this.data.enabled) return
     this.setData({ busy: true })
     try {
-      const data = { amount: this.offer.recharge, bonus: this.offer.bonus }
+      const data = { amount: this.offer.recharge, credit: this.offer.credit }
       let pending = wx.getStorageSync(this.key)
       if (pending && pending.id && await this.verify()) return
-      if (!pending || pending.amount !== data.amount || pending.bonus !== data.bonus) {
+      if (!pending || pending.amount !== data.amount || pending.credit !== data.credit) {
         pending = { ...data, key: remote.attemptKey() }
         wx.setStorageSync(this.key, pending)
       }

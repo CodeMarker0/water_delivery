@@ -56,8 +56,8 @@
     </view>
     <view class="cell split divider-top" wx:if="{{balance !== '0'}}">
       <view class="fill">
-        <view>使用余额 ¥{{balance}}</view>
-        <view class="return-desc">优先抵扣赠金，赠金不可抵扣桶押金</view>
+        <view>使用余额</view>
+        <view class="return-desc">水站余额 ¥{{balance}}{{bill.depositLimited ? '，本单可抵 ¥' + bill.walletPaid : ''}}</view>
       </view>
       <switch color="#087af6" checked="{{useWallet}}" disabled="{{sending}}" bindchange="toggleWallet" />
     </view>
@@ -73,15 +73,20 @@
     <view class="cell"><text class="cell-title">支付方式</text><text class="cell-value muted">{{bill.method || '货到付款'}}</text></view>
   </view>
   <view wx:if="{{!online}}" class="demo-hint">体验版仅在本机记录订单，不会实际扣款或配送</view>
+  <view wx:elif="{{quoteError}}" class="demo-hint">{{quoteError}}</view>
+  <view wx:elif="{{bill.needsQuote}}" class="demo-hint">正在确认本单余额抵扣金额…</view>
+  <view wx:elif="{{bill.depositLimited}}" class="demo-hint">部分余额仅可用于商品，剩余桶押金送达时支付。</view>
   <view wx:elif="{{bill.walletCents}}" class="demo-hint">提交时扣除余额 ¥{{bill.walletPaid}}，取消订单后原路退回</view>
   <view wx:else class="demo-hint">{{bill.cashDue === '0' ? '提交后由水站安排配送' : '提交后由水站接单，商品送达时付款'}}</view>
   <view class="footer-space"></view>
   <view class="footer split">
     <view class="row footer-total">
-      <text class="total-title">{{bill.walletCents ? '到付' : '合计'}}</text>
+      <text class="total-title">{{bill.walletCents || bill.needsQuote ? '到付' : '合计'}}</text>
       <template is="money" data="{{amount:bill.cashDue || bill.total}}" />
     </view>
-    <button class="primary tap submit" bindtap="submit" hover-class="squish" hover-stay-time="70">
+    <button wx:if="{{quoteError}}" class="primary tap submit" bindtap="synchronize">重新确认</button>
+    <button wx:elif="{{bill.needsQuote}}" class="primary submit disabled" disabled>确认金额中</button>
+    <button wx:else class="primary tap submit" bindtap="submit" hover-class="squish" hover-stay-time="70">
       {{!address ? '选择地址' : (sending ? '提交中' : '提交订单')}}
     </button>
   </view>

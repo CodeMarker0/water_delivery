@@ -195,11 +195,32 @@ func TestRewardsAndWallet(t *testing.T) {
 	if funded.Principal != 5000 || funded.Gift != 1000 {
 		t.Fatal("duplicate wallet credit")
 	}
+	client := s.totalsClient()
+	var account struct {
+		Member struct{ Balance int64 }
+		Offer  struct{ Recharge, Credit int64 }
+	}
+	client.checkTotals(t, 200, "GET", "/me", buyer, "", nil, &account)
+	var recharge struct {
+		State          string
+		Amount, Credit int64
+	}
+	client.checkTotals(t, 200, "GET", "/wallet/recharges/"+r.ID, buyer, "", nil, &recharge)
+	client.checkTotals(t, 404, "GET", "/wallet/recharges/"+r.ID, ref, "", nil, nil)
+	if account.Member.Balance != 6000 || account.Offer.Recharge != 5000 || account.Offer.Credit != 6000 ||
+		recharge.State != "paid" || recharge.Amount != 5000 || recharge.Credit != 6000 {
+		t.Fatal("recharge status or offer lost the credited total")
+	}
+	var ledger struct{ Entries []shop.Entry }
+	client.checkTotals(t, 200, "GET", "/wallet/entries", buyer, "", nil, &ledger)
+	if len(ledger.Entries) != 1 || ledger.Entries[0].Amount != 6000 || ledger.Entries[0].Balance != 6000 {
+		t.Fatal("recharge did not produce exactly one combined entry")
+	}
 	input := gin.H{"items": gin.H{"island": 1}, "returns": 0, "slotId": "soon", "couponId": initial.Coupons[0].ID, "useWallet": true}
 	s.check(t, 409, "POST", "/orders/quote", ref, "", input, nil)
 	var q shop.Quote
 	s.check(t, 200, "POST", "/orders/quote", buyer, "", input, &q)
-	if q.Total != 4300 || q.Extra.CashDue != 0 || q.Extra.GiftPaid != 1000 || q.Extra.PrincipalPaid != 3300 {
+	if q.Total != 4300 || q.Extra.CashDue != 0 || q.Extra.GiftPaid != 717 || q.Extra.PrincipalPaid != 3583 {
 		t.Fatalf("wrong quote %+v", q.Extra)
 	}
 	input["addressId"] = s.address(t, buyer)
@@ -210,7 +231,8 @@ func TestRewardsAndWallet(t *testing.T) {
 	s.check(t, 201, "POST", "/orders", buyer, k, input, &o)
 	s.check(t, 200, "POST", "/orders", buyer, k, input, nil)
 	s.check(t, 409, "POST", "/orders", buyer, secret(), input, nil)
-	if s.member(t, buyer).Member.Principal != 1700 || len(s.member(t, buyer).Coupons) != 0 {
+	spent := s.member(t, buyer)
+	if spent.Member.Principal != 1417 || spent.Member.Gift != 283 || len(spent.Coupons) != 0 {
 		t.Fatal("double debit or coupon reuse")
 	}
 	s.check(t, 200, "POST", "/orders/"+o.ID+"/cancel", buyer, "", nil, nil)

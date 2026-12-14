@@ -6,7 +6,6 @@ const remote = require('../../lib/remote')
 const catalog = require('../../lib/catalog')
 const share = require('../../lib/share')
 const { pad } = require('../../lib/time')
-const { depositAmount } = require('../../lib/catalog')
 const { openHour, closeHour, prepMinutes, acceptDelay } = require('../../lib/rules')
 const sources = { demo: '离线体验', local: '本机联调', production: '线上水站' }
 
@@ -21,7 +20,7 @@ const help = {
   deposit: {
     title: '押金与退桶',
     paragraphs: [
-      '清屿 18.9L 使用循环桶，每个桶押金 ' + depositAmount + ' 元。下单时填写可交回的同款空桶数量，只为新增的桶付押金。',
+      '清屿 18.9L 使用循环桶，每个桶押金 ' + catalog.depositAmount + ' 元。下单时填写可交回的同款空桶数量，只为新增的桶付押金。',
       '例如，订两桶水并交回一个空桶，需付两桶水费和一个桶的押金。如不再订水，可联系水站退桶退押金。',
       '其余一次性包装无需押金。'
     ]
@@ -36,10 +35,27 @@ const help = {
   }
 }
 
+function profileView(addressError = false) {
+  const online = remote.enabled()
+  const catalogOnly = remote.catalogOnly()
+  const showAssets = online && !catalogOnly
+  const { orders, addresses, addressesLoaded, summary } = store.read()
+  const account = online ? store.currentAddress() : store.profile
+  const identityPending = showAssets && !account && !addressesLoaded && !addressError
+  const name = catalogOnly ? '清屿送水' : (account ? account.name : '我的账户')
+  return {
+    online, catalogOnly, showAssets, identityPending, source: sources[api.mode()],
+    name, initial: name.charAt(0),
+    masked: catalogOnly ? '暂未开放下单' : (account ? store.mask(account.phone) : (addressError ? '地址暂不可用' : '请添加收货地址')),
+    count: addresses.length, active: orders.filter(item => item.state !== 'done' && item.state !== 'cancelled').length,
+    ...(showAssets && summary ? summary : { member: null, balance: '', couponCount: null })
+  }
+}
+
 Page({
   data: {
-    profile: store.profile, initial: store.profile.name.charAt(0), masked: store.mask(store.profile.phone),
-    sheet: '', hasTab: true, info: null, count: 0, active: 0, member: null,
+    showAssets: remote.enabled() && !remote.catalogOnly(), identityPending: true,
+    sheet: '', hasTab: true, info: null, count: 0, active: 0, member: null, unavailable: false,
     items: [
       { title: '配送说明', id: 'delivery', icon: 'truck' },
       { title: '押金与退桶', id: 'deposit', icon: 'recycle' },
@@ -48,32 +64,47 @@ Page({
   },
   ...sheet,
   noop: ui.noop,
-  onLoad() { this.setData({ nav: ui.metrics(), canSwitch: api.canSwitch() }) },
-  async onShow() {
-    this.showProfile()
-    this.setData({ member: null })
-    if (remote.enabled()) {
-      try {
-        if (await remote.canOrder()) {
-          const [info] = await Promise.all([remote.me(), remote.addresses(), remote.orders()])
-          const { member, coupons } = info
-          this.setData({ member, balance: catalog.money(member.principal + member.gift), couponCount: coupons.length })
-        }
-        this.showProfile()
-      } catch (error) { ui.toast(error.message) }
-    }
+  onLoad() {
+    this.setData({ nav: ui.metrics(), canSwitch: api.canSwitch(), ...profileView() })
   },
-  showProfile() {
-    const { orders, addresses } = store.read()
-    const online = remote.enabled()
-    const catalogOnly = remote.catalogOnly()
-    const account = online ? store.currentAddress() : store.profile
-    const name = catalogOnly ? '清屿送水' : (account ? account.name : '我的账户')
-    this.setData({
-      online, catalogOnly, source: sources[api.mode()], profile: { name }, initial: name.charAt(0),
-      masked: catalogOnly ? '暂未开放下单' : (account ? store.mask(account.phone) : '请添加收货地址'),
-      count: addresses.length, active: orders.filter(item => store.present(item).active).length
-    })
+  onShow() { return this.refresh() },
+  onHide() { this.request = null },
+  onUnload() { this.request = null },
+  async refresh() {
+    const host = api.origin()
+    const request = this.request = {}
+    const current = () => this.request === request && api.origin() === host
+    const update = (extra = {}) => {
+      if (!current()) return
+      const next = { ...profileView(this.addressError), ...extra }
+      const patch = {}
+      for (const key of Object.keys(next)) {
+        if (this.data[key] !== next[key]) patch[key] = next[key]
+      }
+      if (Object.keys(patch).length) this.setData(patch)
+    }
+    const failed = (error, section) => {
+      if (!current()) return
+      if (section === 'addresses' || error.status === 401) this.addressError = true
+      update(section === 'member' || error.status === 401 ? { unavailable: true } : {})
+    }
+    update()
+    if (!host) return
+    try {
+      if (!await remote.canOrder()) return update({ unavailable: false })
+      if (!current()) return
+      // Independent requests keep a slow order history from delaying the wallet.
+      await Promise.all([
+        remote.me().then(() => update({ unavailable: false }), error => failed(error, 'member')),
+        remote.addresses().then(() => {
+          if (current()) this.addressError = false
+          update()
+        }, error => failed(error, 'addresses')),
+        remote.orders().then(() => update(), error => failed(error, 'orders'))
+      ])
+    } catch {
+      update({ unavailable: true, identityPending: false })
+    }
   },
   chooseService() {
     if (this.data.switching || !api.canSwitch()) return
@@ -98,9 +129,12 @@ Page({
   },
   orders() { ui.tab('orders') },
   addresses() { ui.go('address') },
-  copyCode() { if (this.data.member) wx.setClipboardData({ data: this.data.member.code }) },
+  copyCode() {
+    if (this.data.member) wx.setClipboardData({ data: this.data.member.code })
+    else if (this.data.unavailable) this.refresh()
+  },
   wallet(event) { ui.go('wallet', '?tab=' + event.currentTarget.dataset.tab) },
-  work() { if (this.data.member && this.data.member.role !== 'customer') ui.go('work') },
+  work() { if (this.data.member && ['owner', 'courier'].includes(this.data.member.role)) ui.go('work') },
   onShareAppMessage() { return share.shareFor() },
   help(event) {
     if (event.currentTarget.dataset.id === 'about' && this.data.online) {

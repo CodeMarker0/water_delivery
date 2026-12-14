@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strings"
 	"time"
 
@@ -154,7 +155,27 @@ func (s *Service) Refer(ctx context.Context, id uint64, token string) error {
 	})
 }
 
-func computeBenefits(tx *gorm.DB, id uint64, in Purchase, q *Quote, now int64, commit bool) (OrderInfo, error) {
+// splitWallet allocates one debit using the balances immediately before it.
+// All amounts are nonnegative cents. A returnable deposit cannot consume gift
+// credit, so the maximum debit is also bounded by principal plus net goods.
+func splitWallet(principal, gift, total, goods int64) (paidPrincipal, paidGift int64) {
+	available := uint64(principal) + uint64(gift)
+	if available == 0 || total == 0 {
+		return 0, 0
+	}
+	paid := min(uint64(total), uint64(principal)+uint64(min(gift, goods)))
+	// Use a wide product, round only the gift share to the nearest cent (half
+	// up), and assign the remainder to principal. Never round two shares.
+	hi, lo := bits.Mul64(paid, uint64(gift))
+	share, remainder := bits.Div64(hi, lo, available)
+	if remainder >= available-remainder {
+		share++
+	}
+	paidGift = min(int64(share), goods)
+	return int64(paid) - paidGift, paidGift
+}
+
+func computeBenefits(tx *gorm.DB, id uint64, in Purchase, q *Quote, now int64, lockedMember *Member) (OrderInfo, error) {
 	var info OrderInfo
 	info.CashDue = q.Total
 	if in.CouponID != "" {
@@ -163,7 +184,7 @@ func computeBenefits(tx *gorm.DB, id uint64, in Purchase, q *Quote, now int64, c
 		}
 		var c Coupon
 		db := tx
-		if commit {
+		if lockedMember != nil {
 			db = locked(tx)
 		}
 		err := db.Where("id = ? AND customer_id = ? AND used_by = ? AND expires_at > ?", in.CouponID, id, "", now).Take(&c).Error
@@ -181,17 +202,17 @@ func computeBenefits(tx *gorm.DB, id uint64, in Purchase, q *Quote, now int64, c
 		q.Total -= info.Discount
 	}
 	if in.UseWallet {
-		var m Member
-		db := tx
-		if commit {
-			db = locked(tx)
+		m := lockedMember
+		if m == nil {
+			m = &Member{}
+			if err := tx.Where("customer_id = ?", id).Take(m).Error; err != nil {
+				return info, notFound(err)
+			}
 		}
-		if err := db.Where("customer_id = ?", id).Take(&m).Error; err != nil {
-			return info, notFound(err)
+		if m.Principal < 0 || m.Gift < 0 {
+			return info, PriceChanged
 		}
-		// Bonus and coupons can offset products, never refundable container deposits.
-		info.GiftPaid = min(m.Gift, q.Subtotal-info.Discount)
-		info.PrincipalPaid = min(m.Principal, q.Total-info.GiftPaid)
+		info.PrincipalPaid, info.GiftPaid = splitWallet(m.Principal, m.Gift, q.Total, q.Subtotal-info.Discount)
 	}
 	info.CashDue = q.Total - info.GiftPaid - info.PrincipalPaid
 	return info, nil
@@ -205,7 +226,7 @@ func (s *Service) CustomerQuote(ctx context.Context, id uint64, in Purchase) (Qu
 	if err != nil {
 		return q, err
 	}
-	x, err := computeBenefits(tx, id, in, &q, now.UnixMilli(), false)
+	x, err := computeBenefits(tx, id, in, &q, now.UnixMilli(), nil)
 	q.Extra = &x
 	return q, err
 }
