@@ -133,7 +133,14 @@ func (s *testAPI) login(t *testing.T) loginResult {
 	t.Cleanup(func() {
 		userIDs := s.db.Model(&shop.Customer{}).Select("id").Where("subject = ?", subject)
 		myOrders := s.db.Model(&shop.Order{}).Select("id").Where("customer_id IN (?)", userIDs)
+		codes := s.db.Model(&shop.Member{}).Select("code").Where("customer_id IN (?)", userIDs)
 		for _, err := range []error{
+			s.db.Where("member IN (?) OR actor IN (?) OR reference IN (?)", codes, codes, myOrders).Delete(&shop.Entry{}).Error,
+			s.db.Where("member IN (?) OR order_id IN (?)", codes, myOrders).Delete(&shop.Notice{}).Error,
+			s.db.Where("order_id IN (?)", myOrders).Delete(&shop.OrderInfo{}).Error,
+			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Coupon{}).Error,
+			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Recharge{}).Error,
+			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Member{}).Error,
 			s.db.Where("order_id IN (?)", myOrders).Delete(&shop.OrderLine{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Order{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Address{}).Error,

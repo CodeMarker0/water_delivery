@@ -1,6 +1,7 @@
 const api = require('./api')
 const catalog = require('./catalog')
 const store = require('./store')
+const share = require('./share')
 const { serverDays, serverDelivery } = require('./time')
 
 const enabled = () => !!api.origin()
@@ -51,6 +52,14 @@ async function addresses() {
   store.read().addresses = data.addresses
 }
 
+async function me() {
+  const info = await fetchData('/me')
+  share.setMember(info.referral)
+  // A linked invitation is optional and must never break ordinary checkout.
+  try { await share.attribute(fetchData) } catch {}
+  return info
+}
+
 async function putAddress(id, contact, isDefault, pick) {
   const path = '/addresses' + (id ? '/' + encodeURIComponent(id) : '')
   const address = await fetchData(path, {
@@ -71,6 +80,9 @@ async function deleteAddress(id) {
 }
 
 function receipt(data) {
+  const extra = data.extra || {}
+  const walletPaid = (extra.principalPaid || 0) + (extra.giftPaid || 0)
+  const due = extra.cashDue === undefined ? data.total : extra.cashDue
   const items = {}
   let count = 0
   let barrels = 0
@@ -89,7 +101,10 @@ function receipt(data) {
     deliveryText: serverDelivery(data), items,
     bill: {
       lines, count, barrels, returns: data.returns, subtotal: catalog.money(data.subtotal),
-      deposit: catalog.money(data.deposit), total: catalog.money(data.total)
+      deposit: catalog.money(data.deposit), total: catalog.money(data.total),
+      discount: catalog.money(extra.discount || 0), walletPaid: catalog.money(walletPaid),
+      cashDue: catalog.money(due), collected: !!extra.collectedAt,
+      method: due ? (walletPaid ? '余额及货到付款' : '货到付款') : (walletPaid ? '余额支付' : '无需付款')
     }
   }
 }
@@ -98,7 +113,8 @@ function remember(data) {
   const order = receipt(data)
   const state = store.read()
   const prev = state.orders.find(o => o.id === order.id)
-  if (prev && (prev.updatedAt > order.updatedAt || ['done', 'cancelled'].includes(prev.state))) return prev
+  if (prev && (prev.updatedAt > order.updatedAt ||
+    (['done', 'cancelled'].includes(prev.state) && order.state !== prev.state))) return prev
   listVersion++
   state.orders = [order, ...state.orders.filter(o => o.id !== order.id)].sort((a, b) => b.createdAt - a.createdAt)
   return order
@@ -133,6 +149,11 @@ async function submit(page) {
     addressId: address.id, items, returns: bill.returns, slotId: slot.id, note,
     expectedTotal: Math.round(Number(bill.total) * 100)
   }
+  if (bill.couponId) data.couponId = bill.couponId
+  if (page.data.useWallet) {
+    data.useWallet = true
+    data.expectedWallet = bill.walletCents || 0
+  }
   // If the response was lost, retrying an unchanged checkout reuses the same key.
   const signature = JSON.stringify(data)
   if (!page.attempt || page.attempt.signature !== signature) page.attempt = { key: attemptKey(), signature }
@@ -142,4 +163,5 @@ async function submit(page) {
   return order
 }
 
-module.exports = { enabled, catalogOnly, canOrder, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit }
+module.exports = { enabled, catalogOnly, canOrder, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit,
+  me, fetchData, attemptKey }

@@ -53,11 +53,11 @@ func TestWeChatExchange(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tt.response))}, nil
 		})}
-		id, err := a.exchange(context.Background(), "a&b")
+		id, err := a.openID(context.Background(), "a&b")
 		if !errors.Is(err, tt.expected) {
 			t.Fatalf("unexpected exchange status: %v", err)
 		}
-		if err == nil && id != digest("wx:app:external-id") {
+		if err == nil && id != "external-id" {
 			t.Fatal("unexpected subject")
 		}
 	}

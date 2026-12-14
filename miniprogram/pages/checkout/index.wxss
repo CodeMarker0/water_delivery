@@ -14,6 +14,8 @@
 .day-date { font-size: 23rpx; margin-top: 2rpx; }
 .active-day { font-weight: 600; background: #fff; color: var(--ink); box-shadow: 0 2rpx 8rpx rgba(0,0,0,.09); }
 .time-list { height: 43vh; }
+.coupon-list { max-height: 54vh; margin-bottom: 24rpx; }
+.coupon-list .cell { min-height: 124rpx; }
 .time-slot { min-height: 100rpx; }
 .rule-text { margin: 16rpx 0 24rpx; }
 .note-input { background: var(--paper); padding: 24rpx; border-radius: 24rpx; margin-top: 16rpx; }

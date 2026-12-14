@@ -34,6 +34,10 @@ var bindings = map[string]string{
 	"redis.password": "REDIS_PASSWORD", "redis.db": "REDIS_DB",
 	"auth.mode": "AUTH_MODE", "auth.merchant_token": "MERCHANT_TOKEN",
 	"wechat.app_id": "WECHAT_APP_ID", "wechat.app_secret": "WECHAT_APP_SECRET",
+	"wechat.order_template": "WECHAT_ORDER_TEMPLATE_ID", "wechat.template_fields": "WECHAT_TEMPLATE_FIELDS", "wechat.message_stage": "WECHAT_MESSAGE_STAGE",
+	"pay.enabled": "WECHAT_PAY_ENABLED", "pay.merchant": "WECHAT_PAY_MCH_ID", "pay.serial": "WECHAT_PAY_SERIAL",
+	"pay.private_key_file": "WECHAT_PAY_PRIVATE_KEY_FILE", "pay.public_key_id": "WECHAT_PAY_PUBLIC_KEY_ID", "pay.public_key_file": "WECHAT_PAY_PUBLIC_KEY_FILE",
+	"pay.api_v3_key": "WECHAT_PAY_V3_KEY", "pay.notify_url": "WECHAT_PAY_NOTIFY_URL",
 	"log.level": "LOG_LEVEL", "log.path": "LOG_PATH",
 }
 

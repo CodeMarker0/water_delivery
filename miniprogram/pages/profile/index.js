@@ -4,6 +4,7 @@ const sheet = require('../../lib/sheet')
 const api = require('../../lib/api')
 const remote = require('../../lib/remote')
 const catalog = require('../../lib/catalog')
+const share = require('../../lib/share')
 const { pad } = require('../../lib/time')
 const { depositAmount } = require('../../lib/catalog')
 const { openHour, closeHour, prepMinutes, acceptDelay } = require('../../lib/rules')
@@ -38,7 +39,7 @@ const help = {
 Page({
   data: {
     profile: store.profile, initial: store.profile.name.charAt(0), masked: store.mask(store.profile.phone),
-    sheet: '', hasTab: true, info: null, count: 0, active: 0,
+    sheet: '', hasTab: true, info: null, count: 0, active: 0, member: null,
     items: [
       { title: '配送说明', id: 'delivery', icon: 'truck' },
       { title: '押金与退桶', id: 'deposit', icon: 'recycle' },
@@ -50,9 +51,14 @@ Page({
   onLoad() { this.setData({ nav: ui.metrics(), canSwitch: api.canSwitch() }) },
   async onShow() {
     this.showProfile()
+    this.setData({ member: null })
     if (remote.enabled()) {
       try {
-        if (await remote.canOrder()) await Promise.all([remote.addresses(), remote.orders()])
+        if (await remote.canOrder()) {
+          const [info] = await Promise.all([remote.me(), remote.addresses(), remote.orders()])
+          const { member, coupons } = info
+          this.setData({ member, balance: catalog.money(member.principal + member.gift), couponCount: coupons.length })
+        }
         this.showProfile()
       } catch (error) { ui.toast(error.message) }
     }
@@ -92,6 +98,10 @@ Page({
   },
   orders() { ui.tab('orders') },
   addresses() { ui.go('address') },
+  copyCode() { if (this.data.member) wx.setClipboardData({ data: this.data.member.code }) },
+  wallet(event) { ui.go('wallet', '?tab=' + event.currentTarget.dataset.tab) },
+  work() { if (this.data.member && this.data.member.role !== 'customer') ui.go('work') },
+  onShareAppMessage() { return share.shareFor() },
   help(event) {
     if (event.currentTarget.dataset.id === 'about' && this.data.online) {
       return this.showSheet('help', { info: {

@@ -7,6 +7,21 @@
     <view class="fill">
       <view class="profile-name">{{profile.name}}</view>
       <view class="profile-phone muted">{{masked}}</view>
+      <view class="row customer-code" bindtap="copyCode" wx:if="{{member}}" hover-class="pressed">
+        会员编号 {{member.code}}<image src="/assets/icons/copy.png" />
+      </view>
+    </view>
+  </view>
+  <view wx:if="{{member && member.role !== 'customer'}}" class="station-link split" bindtap="work" hover-class="pressed">
+    <view class="row"><image class="cell-icon" src="/assets/icons/truck.png" />水站工作台</view>
+    <view class="row label blue">{{member.role === 'owner' ? '老板' : '送水工'}} · 进入</view>
+  </view>
+  <view wx:if="{{member}}" class="group row assets">
+    <view class="fill" data-tab="balance" bindtap="wallet" hover-class="pressed">
+      <view class="wallet-label muted">水站余额</view><view class="asset-value digit"><text>¥ </text>{{balance}}</view>
+    </view>
+    <view class="fill coupon-side" data-tab="coupons" bindtap="wallet" hover-class="pressed">
+      <view class="wallet-label muted">优惠券</view><view class="asset-value digit">{{couponCount}}<text> 张</text></view>
     </view>
   </view>
   <view class="group" wx:if="{{!catalogOnly}}">
@@ -24,6 +39,10 @@
     </view>
   </view>
   <view class="group">
+    <button class="cell share-row" open-type="share" hover-class="pressed">
+      <image class="cell-icon" src="/assets/icons/water-active.png" />
+      <text class="fill">分享清屿送水</text><template is="chevron" />
+    </button>
     <view class="cell" wx:for="{{items}}" wx:key="id" bindtap="help" data-id="{{item.id}}" hover-class="pressed">
       <image class="cell-icon" src="/assets/icons/{{item.icon}}.png" />
       <text class="fill">{{item.title}}</text>

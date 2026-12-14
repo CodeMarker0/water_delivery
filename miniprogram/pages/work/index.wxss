@@ -1,0 +1,35 @@
+.work { padding-top: 20rpx; }
+.intro { margin: 8rpx 8rpx 28rpx; }
+.station-name { font-size: 53rpx; font-weight: 700; letter-spacing: -1.5rpx; margin-bottom: 3rpx; }
+.goods-link { font-weight: 600; font-size: 27rpx; color: #0873dc; background: #e4efff; border-radius: 60rpx; padding: 18rpx 28rpx; }
+.summary { padding: 32rpx 8rpx; text-align: center; }
+.summary .fill + .fill { border-left: 1rpx solid var(--line); }
+.summary text { color: var(--gray); font-size: 23rpx; }
+.summary .num { font-size: 36rpx; font-weight: 650; margin-top: 8rpx; word-break: break-all; }
+.remind { margin: 6rpx 12rpx 12rpx; }
+.small { font-size: 23rpx; }
+.remind button { padding: 18rpx 8rpx; }
+.remind .pause { margin-right: 18rpx; }
+.tabs { position: sticky; z-index: 4; padding: 24rpx 0; background: var(--paper); }
+.tabs button { font-size: 27rpx; color: #62666e; height: 72rpx; border-radius: 36rpx; }
+.tabs .active { color: white; font-weight: 600; background: #171b24; }
+.job { padding: 32rpx; }
+.slot { margin-bottom: 20rpx; }
+.place { font-size: 39rpx; font-weight: 650; line-height: 1.35; margin: 4rpx 0; word-break: break-all; }
+.contact { padding: 8rpx 0; font-size: 29rpx; }
+.contact .blue { margin-left: 24rpx; }
+.remarks { font-size: 27rpx; border-left: 4rpx solid #f3aa49; padding: 0 18rpx; margin-top: 12rpx; color: #79501f; }
+.lines { margin-top: 24rpx; padding: 22rpx 0; }
+.item { margin-bottom: 10rpx; font-size: 28rpx; }
+.meta { display: flex; flex-wrap: wrap; gap: 22rpx; padding: 0 0 22rpx; font-size: 25rpx; color: #49515e; }
+.collect { padding-top: 20rpx; font-size: 26rpx; }
+.net { font-size: 41rpx; font-weight: 650; letter-spacing: -.6rpx; }
+.actions { justify-content: flex-end; gap: 18rpx; margin-top: 20rpx; }
+.act { padding: 0 28rpx; font-size: 28rpx; color: var(--blue); background: #ebf4ff; height: 78rpx; border-radius: 48rpx; }
+.act.primary { background: var(--blue); color: #fff; }
+.act.cancel { background: none; color: var(--gray); margin-right: auto; padding-left: 0; }
+.order-id { font-size: 21rpx; margin-top: 24rpx; }
+.team-address { margin: 10rpx 0 24rpx; }
+.team { max-height: 55vh; }
+.team .icon { margin-left: 16rpx; }
+.error { color: #bd432e; padding: 26rpx; }

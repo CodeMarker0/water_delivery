@@ -3,6 +3,7 @@ const store = require('./store')
 const ui = require('./ui')
 const sheet = require('./sheet')
 const remote = require('./remote')
+const share = require('./share')
 
 function initialShop(hasTab) {
   return {
@@ -15,6 +16,9 @@ const shop = {
   ...sheet,
   back: ui.back,
   noop: ui.noop,
+  onShareAppMessage() {
+    return share.shareFor(this.data.sheet === 'product' && this.data.selected ? this.data.selected.id : '')
+  },
 
   refreshShop() {
     const { cart } = store.read()

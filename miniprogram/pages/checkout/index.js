@@ -5,11 +5,13 @@ const ui = require('../../lib/ui')
 const sheet = require('../../lib/sheet')
 const remote = require('../../lib/remote')
 const catalog = require('../../lib/catalog')
+const { computeBill, vouchers } = require('../../lib/benefits')
 
 Page({
   data: {
     sheet: '', items: {}, bill: summarize({}), note: '', draft: '',
     days: [], day: 0, slot: {}, address: null, sending: false, depositAmount, limit,
+    coupons: [], couponId: '', useWallet: false, balance: '0',
     suggestions: ['送前请电话联系', '到了请敲门', '请放门口']
   },
   ...sheet,
@@ -18,6 +20,7 @@ Page({
   noop: ui.noop,
 
   onLoad(query) {
+    this.manualReturns = undefined
     const fromCart = query.source === 'cart'
     const previous = query.again && store.getOrder(query.again)
     let items = {}
@@ -38,14 +41,17 @@ Page({
     this.setData({ loading: true, error: '' })
     try {
       const days = await remote.loadCatalog()
-      await remote.addresses()
+      const [account] = await Promise.all([remote.me(), remote.addresses()])
+      this.account = account
       const slot = findSlot(days, this.data.slot.id) || days[0].slots[0]
-      const { items, bill } = this.data
-      const updated = summarize(items, bill.returns)
+      const { items } = this.data
+      const updated = this.calculate(items)
       if (Object.keys(items).length !== updated.lines.length) throw new Error('商品已下架，请返回重新选择')
       this.setData({
         days, slot, bill: updated, address: store.currentAddress(), loading: false,
-        limit: catalog.limit, depositAmount: catalog.depositAmount
+        limit: catalog.limit, depositAmount: catalog.depositAmount,
+        coupons: vouchers(account.coupons), couponId: updated.couponId,
+        balance: catalog.money(account.member.principal + account.member.gift)
       })
     } catch (error) {
       this.setData({ loading: false, error: error.message })
@@ -54,6 +60,23 @@ Page({
 
   chooseAddress() { if (!this.data.sending) ui.go('address', '?pick=1') },
   goHome() { ui.tab('home') },
+
+  calculate(items, couponId = this.data.couponId, useWallet = this.data.useWallet) {
+    return computeBill(summarize(items, this.manualReturns), this.account, couponId, useWallet)
+  },
+  chooseCoupon() { if (!this.data.sending) this.showSheet('coupon') },
+  selectCoupon(event) {
+    const id = event.currentTarget.dataset.id || ''
+    const bill = this.calculate(this.data.items, id)
+    if (id && !bill.couponId) return ui.toast('商品金额未达到使用门槛')
+    this.setData({ bill, couponId: id })
+    this.closeSheet()
+  },
+  toggleWallet(event) {
+    if (this.data.sending) return
+    const useWallet = event.detail.value
+    this.setData({ useWallet, bill: this.calculate(this.data.items, this.data.couponId, useWallet) })
+  },
 
   imageError(event) {
     const { id } = event.currentTarget.dataset
@@ -70,13 +93,17 @@ Page({
     const { bill, items } = this.data
     const amount = Number(delta)
     if (id === 'returns') {
-      this.setData({ bill: summarize(items, bill.returns + amount) })
+      const next = summarize(items, bill.returns + amount)
+      if (next.returns !== bill.returns) this.manualReturns = next.returns
+      this.setData({ bill: this.calculate(items) })
       return
     }
     const qty = items[id] + amount
-    if (qty < 1 || qty > limit) return
+    if (qty < 1 || qty > this.data.limit) return
     const updated = step(items, id, amount)
-    this.setData({ items: updated, bill: summarize(updated, bill.returns) })
+    const next = this.calculate(updated)
+    if (this.data.couponId && !next.couponId) ui.toast('未达到门槛，已取消用券')
+    this.setData({ items: updated, bill: next, couponId: next.couponId || '' })
   },
 
   chooseTime() {

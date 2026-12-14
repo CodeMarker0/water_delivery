@@ -75,12 +75,15 @@ func Slots(at time.Time) []Slot {
 }
 
 type Purchase struct {
-	Items    map[string]int `json:"items"`
-	Returned int            `json:"returns"`
-	SlotID   string         `json:"slotId"`
+	Items     map[string]int `json:"items"`
+	Returned  *int           `json:"returns"`
+	SlotID    string         `json:"slotId"`
+	CouponID  string         `json:"couponId,omitempty"`
+	UseWallet bool           `json:"useWallet,omitempty"`
 }
 type Quote struct {
 	Amounts
+	Extra *OrderInfo  `json:"extra,omitempty"`
 	Lines []OrderLine `json:"lines"`
 	Slot  Slot        `json:"slot"`
 }
@@ -159,7 +162,19 @@ func makeQuote(db *gorm.DB, input Purchase, now time.Time) (Quote, error) {
 	if err != nil {
 		return Quote{}, err
 	}
-	q, err := price(input.Items, input.Returned, rows)
+	// A missing value requests the usual one-for-one exchange. Explicit zero
+	// means no empties are coming back (a full deposit is due).
+	returned := 0
+	if input.Returned != nil {
+		returned = *input.Returned
+	} else {
+		for _, p := range rows {
+			if p.Returnable {
+				returned += input.Items[p.ID]
+			}
+		}
+	}
+	q, err := price(input.Items, returned, rows)
 	if err != nil {
 		return Quote{}, err
 	}

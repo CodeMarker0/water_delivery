@@ -80,6 +80,8 @@ func run(opts config.Options) error {
 		if err = shop.Migrate(db.WithContext(startup)); err != nil {
 			return err
 		}
+	} else if err = shop.InstallStation(db.WithContext(startup)); err != nil {
+		return errors.New("station table initialization failed")
 	}
 	if cfg.Seed {
 		if err = shop.Seed(db.WithContext(startup)); err != nil {
@@ -91,8 +93,12 @@ func run(opts config.Options) error {
 	}
 	stop()
 	gin.SetMode(cfg.GinMode)
+	handler, err := api.Runtime(ctx, cfg, shop.New(db), cache)
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: api.New(cfg, shop.New(db), cache),
+		Addr: cfg.HTTPAddr, Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384,
 	}

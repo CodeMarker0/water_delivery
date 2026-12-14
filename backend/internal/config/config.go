@@ -4,48 +4,72 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 type Config struct {
-	HTTPAddr      string
-	GinMode       string
-	DBDriver      string
-	DBDSN         string
-	MaxOpenConns  int
-	MaxIdleConns  int
-	RedisAddr     string
-	RedisPassword string
-	RedisDB       int
-	AuthMode      string
-	AppID         string
-	AppSecret     string
-	MerchantToken string
-	Migrate       bool
-	Seed          bool
-	LogLevel      slog.Level
-	LogPath       string
+	HTTPAddr       string
+	GinMode        string
+	DBDriver       string
+	DBDSN          string
+	MaxOpenConns   int
+	MaxIdleConns   int
+	RedisAddr      string
+	RedisPassword  string
+	RedisDB        int
+	AuthMode       string
+	AppID          string
+	AppSecret      string
+	TemplateID     string
+	TemplateFields string
+	MessageStage   string
+	PayEnabled     bool
+	PayMerchant    string
+	PaySerial      string
+	PayKeyFile     string
+	PayPublicID    string
+	PayPublicFile  string
+	PayV3Key       string
+	PayNotifyURL   string
+	MerchantToken  string
+	Migrate        bool
+	Seed           bool
+	LogLevel       slog.Level
+	LogPath        string
 }
 
 func (r *reader) resolve() (Config, error) {
 	c := Config{
-		HTTPAddr:      r.address("server", "8090"),
-		GinMode:       r.value("server.mode", "release"),
-		DBDriver:      strings.ToLower(r.value("database.driver", "postgres")),
-		DBDSN:         r.value("database.dsn", ""),
-		MaxOpenConns:  r.integer("database.max_open_conns", 20),
-		MaxIdleConns:  r.integer("database.max_idle_conns", 5),
-		RedisAddr:     r.address("redis", "6379"),
-		RedisPassword: r.value("redis.password", ""),
-		RedisDB:       r.integer("redis.db", 0),
-		MerchantToken: r.value("auth.merchant_token", ""),
-		AuthMode:      r.value("auth.mode", "wechat"),
-		AppID:         r.value("wechat.app_id", ""),
-		AppSecret:     r.value("wechat.app_secret", ""),
-		Migrate:       r.boolean("database.auto_migrate"),
-		Seed:          r.boolean("database.seed_catalog"),
-		LogPath:       r.value("log.path", ""),
+		HTTPAddr:       r.address("server", "8090"),
+		GinMode:        r.value("server.mode", "release"),
+		DBDriver:       strings.ToLower(r.value("database.driver", "postgres")),
+		DBDSN:          r.value("database.dsn", ""),
+		MaxOpenConns:   r.integer("database.max_open_conns", 20),
+		MaxIdleConns:   r.integer("database.max_idle_conns", 5),
+		RedisAddr:      r.address("redis", "6379"),
+		RedisPassword:  r.value("redis.password", ""),
+		RedisDB:        r.integer("redis.db", 0),
+		MerchantToken:  r.value("auth.merchant_token", ""),
+		AuthMode:       r.value("auth.mode", "wechat"),
+		AppID:          r.value("wechat.app_id", ""),
+		AppSecret:      r.value("wechat.app_secret", ""),
+		TemplateID:     r.value("wechat.order_template", ""),
+		TemplateFields: r.value("wechat.template_fields", ""),
+		MessageStage:   r.value("wechat.message_stage", "trial"),
+		PayEnabled:     r.boolean("pay.enabled"),
+		PayMerchant:    r.value("pay.merchant", ""),
+		PaySerial:      r.value("pay.serial", ""),
+		PayKeyFile:     r.value("pay.private_key_file", ""),
+		PayPublicID:    r.value("pay.public_key_id", ""),
+		PayPublicFile:  r.value("pay.public_key_file", ""),
+		PayV3Key:       r.value("pay.api_v3_key", ""),
+		PayNotifyURL:   r.value("pay.notify_url", ""),
+		Migrate:        r.boolean("database.auto_migrate"),
+		Seed:           r.boolean("database.seed_catalog"),
+		LogPath:        r.value("log.path", ""),
 	}
 	level := r.value("log.level", "info")
 	if r.err != nil {
@@ -98,6 +122,30 @@ func (r *reader) resolve() (Config, error) {
 		}
 	default:
 		return c, errors.New("AUTH_MODE must be catalog, dev or wechat")
+	}
+	if c.TemplateID != "" {
+		if c.AuthMode != "wechat" || (c.MessageStage != "trial" && c.MessageStage != "formal" && c.MessageStage != "developer") {
+			return c, errors.New("invalid WeChat notification mode")
+		}
+		fields := strings.Split(c.TemplateFields, ",")
+		if len(fields) < 1 || len(fields) > 5 {
+			return c, errors.New("configure 1 to 5 WeChat template fields")
+		}
+		seen := map[string]bool{}
+		for _, f := range fields {
+			k, _, _ := strings.Cut(f, "=")
+			if seen[k] || !regexp.MustCompile(`^(thing|character_string|time|date|phrase)[1-9][0-9]?=(order|status|time|date|title)$`).MatchString(f) {
+				return c, errors.New("invalid WECHAT_TEMPLATE_FIELDS")
+			}
+			seen[k] = true
+		}
+	}
+	if c.PayEnabled {
+		callback, e := url.Parse(c.PayNotifyURL)
+		if c.AuthMode != "wechat" || c.PayMerchant == "" || c.PaySerial == "" || c.PayKeyFile == "" || c.PayPublicID == "" || c.PayPublicFile == "" || len(c.PayV3Key) != 32 ||
+			e != nil || callback.Scheme != "https" || callback.Host == "" || callback.Path != "/api/v1/pay/notify" || callback.User != nil || callback.RawQuery != "" || callback.Fragment != "" {
+			return c, errors.New("incomplete WeChat Pay configuration")
+		}
 	}
 	return c, nil
 }

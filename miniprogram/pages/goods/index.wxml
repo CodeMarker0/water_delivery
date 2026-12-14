@@ -1,0 +1,49 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'商品管理'}}" />
+<view class="page-body">
+  <view class="empty" wx:if="{{!ready}}">
+    <view class="empty-title">{{error || '正在加载商品…'}}</view>
+    <button class="secondary" bindtap="reload" wx:if="{{error}}">重新加载</button>
+  </view>
+  <block wx:else>
+    <view class="toolbar split"><text class="strong">在售 {{live}} · 已下架 {{off}}</text><button class="blue" bindtap="edit">新增商品</button></view>
+    <view class="tabs row">
+      <button class="fill {{filter === 'all' ? 'chosen' : ''}}" data-id="all" bindtap="filter">全部</button>
+      <button class="fill {{filter === 'on' ? 'chosen' : ''}}" data-id="on" bindtap="filter">在售</button>
+      <button class="fill {{filter === 'off' ? 'chosen' : ''}}" data-id="off" bindtap="filter">已下架</button>
+    </view>
+    <view class="group">
+      <view class="product cell" wx:for="{{rows}}" wx:key="id" bindtap="edit" data-id="{{item.id}}" hover-class="pressed">
+        <view class="photo thumb"><image mode="aspectFit" data-id="{{item.id}}" src="{{item.image}}" binderror="fallback" /></view>
+        <view class="fill">
+          <view class="item-name">{{item.name}}</view>
+          <view class="label muted">{{item.spec}}</view>
+          <view class="strong">¥{{item.amount}} <text wx:if="{{!item.active}}" class="label muted">已下架</text></view>
+        </view>
+        <button disabled="{{busy}}" class="toggle {{item.active ? '' : 'blue'}}" catchtap="toggle" data-id="{{item.id}}" hover-class="squish">{{item.active ? '下架' : '上架'}}</button>
+      </view>
+      <view wx:if="{{!rows.length}}" class="empty muted">此分类暂无商品</view>
+    </view>
+    <view class="label muted tip">点商品可修改价格和规格。新商品先存为下架，确认后再上架。</view>
+  </block>
+</view>
+<view class="sheet-root" wx:if="{{sheet}}">
+  <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop" />
+  <view class="sheet" style="{{sheetStyle}}">
+    <template is="sheet-head" data="{{title:editing ? '编辑商品' : '新增商品'}}" />
+    <scroll-view class="form" scroll-y="{{true}}">
+      <view class="cell">编号<input data-field="id" value="{{draft.id}}" disabled="{{editing}}" maxlength="32" placeholder="如 spring-12" bindinput="field" /></view>
+      <view class="cell">名称<input data-field="name" value="{{draft.name}}" maxlength="48" placeholder="商品名称" bindinput="field" /></view>
+      <view class="cell">售价（元）<input type="digit" data-field="amount" value="{{draft.amount}}" placeholder="0.00" bindinput="field" /></view>
+      <view class="cell">规格<input data-field="spec" value="{{draft.spec}}" maxlength="48" placeholder="如 18.9L / 桶" bindinput="field" /></view>
+      <view class="cell">单位<input data-field="unit" value="{{draft.unit}}" maxlength="6" bindinput="field" /></view>
+      <view class="cell split">分类<picker mode="selector" range="{{categories}}" value="{{categoryIndex}}" bindchange="category"><view class="blue">{{draft.category}} ›</view></picker></view>
+      <view class="cell">标签<input data-field="feature" value="{{draft.feature}}" maxlength="30" placeholder="如 循环桶" bindinput="field" /></view>
+      <view class="cell split">需要换桶<switch color="#087af6" data-field="returnable" checked="{{draft.returnable}}" bindchange="field" /></view>
+      <view class="cell">排序<input type="number" data-field="position" maxlength="5" value="{{draft.position}}" bindinput="field" /></view>
+      <textarea maxlength="240" value="{{draft.description}}" data-field="description" bindinput="field" placeholder="商品介绍（选填）" />
+    </scroll-view>
+    <button class="primary sheet-action" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{editing ? '保存修改' : '保存为下架商品'}}</button>
+  </view>
+</view>

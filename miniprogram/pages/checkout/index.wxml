@@ -45,9 +45,21 @@
     <view wx:if="{{bill.barrels}}" class="return-line split divider-top">
       <view class="fill" bindtap="depositInfo" hover-class="pressed">
         <view class="row">退回空桶<image src="/assets/icons/info.png" class="info-icon" /></view>
-        <view class="return-desc">每退 1 个，少付 ¥{{depositAmount}} 押金</view>
+        <view class="return-desc">{{bill.returns === bill.barrels ? '默认等量换桶，没有空桶请调减' : '每少退 1 个，收 ¥' + depositAmount + ' 押金'}}</view>
       </view>
       <template is="counter" data="{{id:'returns',value:bill.returns,always:true,min:0,max:bill.barrels,label:'退还空桶数量'}}" />
+    </view>
+    <view class="cell divider-top" wx:if="{{coupons.length}}" bindtap="chooseCoupon" hover-class="pressed">
+      <text class="cell-title">优惠券</text>
+      <text class="cell-value blue">{{couponId ? '已选 1 张' : coupons.length + ' 张，去选择'}}</text>
+      <template is="chevron" />
+    </view>
+    <view class="cell split divider-top" wx:if="{{balance !== '0'}}">
+      <view class="fill">
+        <view>使用余额 ¥{{balance}}</view>
+        <view class="return-desc">优先抵扣赠金，赠金不可抵扣桶押金</view>
+      </view>
+      <switch color="#087af6" checked="{{useWallet}}" disabled="{{sending}}" bindchange="toggleWallet" />
     </view>
     <template is="totals" data="{{bill}}" />
   </view>
@@ -58,15 +70,16 @@
       <text class="cell-value truncate {{note ? 'muted' : 'quiet'}}">{{note || '选填，给配送员留言'}}</text>
       <template is="chevron" />
     </view>
-    <view class="cell"><text class="cell-title">支付方式</text><text class="cell-value muted">货到付款</text></view>
+    <view class="cell"><text class="cell-title">支付方式</text><text class="cell-value muted">{{bill.method || '货到付款'}}</text></view>
   </view>
   <view wx:if="{{!online}}" class="demo-hint">体验版仅在本机记录订单，不会实际扣款或配送</view>
-  <view wx:else class="demo-hint">提交后由水站接单，商品送达时付款</view>
+  <view wx:elif="{{bill.walletCents}}" class="demo-hint">提交时扣除余额 ¥{{bill.walletPaid}}，取消订单后原路退回</view>
+  <view wx:else class="demo-hint">{{bill.cashDue === '0' ? '提交后由水站安排配送' : '提交后由水站接单，商品送达时付款'}}</view>
   <view class="footer-space"></view>
   <view class="footer split">
     <view class="row footer-total">
-      <text class="total-title">合计</text>
-      <template is="money" data="{{amount:bill.total}}" />
+      <text class="total-title">{{bill.walletCents ? '到付' : '合计'}}</text>
+      <template is="money" data="{{amount:bill.cashDue || bill.total}}" />
     </view>
     <button class="primary tap submit" bindtap="submit" hover-class="squish" hover-stay-time="70">
       {{!address ? '选择地址' : (sending ? '提交中' : '提交订单')}}
@@ -90,6 +103,18 @@
         <image class="icon" src="/assets/icons/correct-blue.png" wx:if="{{item.id === slot.id}}" />
       </view>
     </scroll-view>
+  </view>
+  <view class="sheet" style="{{sheetStyle}}" wx:elif="{{sheet === 'coupon'}}">
+    <template is="sheet-head" data="{{title:'选择优惠券'}}" />
+    <scroll-view scroll-y="{{true}}" class="coupon-list">
+      <view class="cell split" bindtap="selectCoupon"><text>不用券</text><image wx:if="{{!couponId}}" src="/assets/icons/correct-blue.png" class="icon" /></view>
+      <view class="cell split {{bill.subtotalCents < item.minimum ? 'disabled' : ''}}" wx:for="{{coupons}}" wx:key="id" data-id="{{item.id}}" bindtap="selectCoupon">
+        <view class="fill"><view class="strong">{{item.title}} · ¥{{item.face}}</view>
+          <view class="return-desc">{{item.threshold}} · {{item.expiry}} 到期</view></view>
+        <image wx:if="{{couponId === item.id}}" src="/assets/icons/correct-blue.png" class="icon" />
+      </view>
+    </scroll-view>
+    <view class="label muted">每单限用一张，不抵扣桶押金。</view>
   </view>
   <view class="sheet" style="{{sheetStyle}}" wx:elif="{{sheet === 'deposit'}}">
     <template is="sheet-head" data="{{title:'水桶押金'}}" />

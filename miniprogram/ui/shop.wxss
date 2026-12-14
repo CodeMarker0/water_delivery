@@ -48,3 +48,4 @@
 .clear-bag { height: 68rpx; }
 .clear-bag image { width: 30rpx; height: 30rpx; margin-right: 6rpx; }
 .bag-clear-row { padding-bottom: 12rpx; }
+.share-product { padding: 14rpx 0 12rpx 28rpx; flex: none; }

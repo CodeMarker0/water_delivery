@@ -1,179 +1,425 @@
 'use strict'
 
 const $ = selector => document.querySelector(selector)
-const states = {
-  pending: '待接单', scheduled: '已预约', accepted: '已接单',
-  delivering: '配送中', done: '已完成', cancelled: '已取消'
+const $$ = selector => [...document.querySelectorAll(selector)]
+const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品管理', team: '水站成员', ledger: '经营流水', offers: '储值与优惠' }
+const states = { pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
+const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
+const kinds = {
+  place: '下单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货', cancel: '取消',
+  collect: '到付收款', sale: '订单结清', spend: '余额抵扣', refund: '余额退回', recharge: '微信充值',
+  coupon: '发券', redeem: '核销优惠券', restore: '退回优惠券', offer: '调整活动',
+  role: '调整权限', product_create: '新增商品', product_edit: '编辑商品', list: '上架', delist: '下架'
 }
-const actions = {
-  pending: ['accept', '接单'], scheduled: ['dispatch', '开始配送'],
-  accepted: ['dispatch', '开始配送'], delivering: ['complete', '确认送达']
-}
+let token = '', view = 'overview', state = 'active', period = 'today', offset = 0
+let generation = 0, busy = false, editing, lastPending, notifications = false, timer, filter = {}, couponAttempt
+let people = [], products = [], orders = [], csv = []
 const pageSize = 20
-let token = ''
-let filter = 'active'
-let offset = 0
-let loading = false
-let sequence = 0
-
-function currency(fen) {
-  return '¥' + (fen / 100).toFixed(2).replace(/\.00$/, '')
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const currency = fen => '¥' + (Number(fen || 0) / 100).toFixed(2).replace(/\.00$/, '')
+const signed = n => n ? (n > 0 ? '+' : '−') + currency(Math.abs(n)) : '—'
+const iso = ms => new Date(ms + 28800000).toISOString()
+const date = ms => iso(ms).slice(5, 16).replace('T', ' ')
+const clock = ms => iso(ms).slice(11, 16)
+const empty = (label, help = '') => '<div class="empty"><strong>' + esc(label) + '</strong><p>' + esc(help) + '</p></div>'
+function cents(value) {
+  const match = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(String(value).trim())
+  if (!match) throw Error('金额请填写非负数，最多保留两位小数')
+  return Number(match[1]) * 100 + Number(((match[2] || '') + '00').slice(0, 2))
 }
-
-function date(ms, timeOnly = false) {
-  const d = new Date(ms + 8 * 3600000)
-  const hhmm = d.toISOString().slice(11, 16)
-  return timeOnly ? hhmm : (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 ' + hhmm
+function flash(text) {
+  clearTimeout(timer)
+  $('#message').textContent = text
+  $('#message').hidden = false
+  timer = setTimeout(() => { $('#message').hidden = true }, 3200)
 }
-
+function errorMessage(err) { return err instanceof TypeError ? '连接失败，请检查水站服务' : err.message }
 function logout() {
+  generation++
   token = ''
-  sequence++
-  loading = false
+  busy = false
+  notifications = false
+  lastPending = undefined
+  people = []; products = []; orders = []; csv = []; filter = {}
+  couponAttempt = undefined
+  if ($('#editor').open) $('#editor').close()
+  for (const form of $$('form')) form.reset()
+  for (const id of ['cards','waiting','metrics','members','fields','catalog','journal','snapshot','capabilities','error']) $('#' + id).replaceChildren()
   $('#desk').hidden = true
-  $('#logout').hidden = true
   $('#gate').hidden = false
-  $('#orders').replaceChildren()
-  $('#credential').value = ''
-  $('#message').textContent = ''
+  $('#notify').textContent = '开启浏览器新单提醒'
+  document.title = '清屿送水 · 水站管理'
+  $('#credential').focus()
 }
-
-async function request(path, method = 'GET') {
-  const response = await fetch('/api/v1/merchant/orders' + path, {
-    method, headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error'
+async function request(path, method = 'GET', data, key) {
+  if (!token) throw Error('请登录')
+  const auth = token
+  const res = await fetch('/api/v1/merchant' + path, {
+    method, cache: 'no-store', redirect: 'error',
+    headers: { Authorization: 'Bearer ' + auth, ...(data ? { 'Content-Type': 'application/json' } : {}),
+      ...(key ? { 'Idempotency-Key': key } : {}) },
+    body: data ? JSON.stringify(data) : undefined
   })
-  if (response.status === 401) {
-    logout()
-    throw new Error('管理密钥无效，请重新输入')
+  if (auth !== token) throw Error('会话已结束')
+  if (res.status === 401) { logout(); throw Error('管理密钥无效，请核对后重试') }
+  if (res.status === 204) return null
+  const body = await res.json()
+  if (!res.ok) throw Error(body.message || '请求未完成，请稍后再试')
+  return body
+}
+function table(headers, rows, placeholder) {
+  if (!rows.length) return empty(placeholder)
+  return '<table><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map(row => '<tr>' + row.map(escaped => '<td>' + escaped + '</td>').join('') + '</tr>').join('') + '</tbody></table>'
+}
+function pager(id, count) {
+  $('#' + id + '-pages').innerHTML = !offset && count <= pageSize ? '' :
+    `<button data-move="-1" class="control" ${offset ? '' : 'disabled'}>上一页</button><span>第 ${offset / pageSize + 1} 页</span><button class="control" data-move="1" ${count > pageSize ? '' : 'disabled'}>下一页</button>`
+}
+function since() {
+  const to = iso(Date.now()).slice(0, 10)
+  const from = period === 'week' ? iso(Date.now() - 6 * 86400000).slice(0, 10) : period === 'month' ? to.slice(0, 8) + '01' : to
+  return '?from=' + from + '&to=' + to
+}
+function renderSummary(r) {
+  const cells = [['订单结清额', currency(r.sales), r.salesCount + ' 笔 · 含押金 ' + currency(r.deposits)], ['新增订单', r.orders, '包含已取消订单'],
+    ['货到收款', currency(r.collected), '按实际收款时间'], ['微信充值', currency(r.topups), '另赠 ' + currency(r.gifts)]]
+  $('#metrics').innerHTML = cells.map(([label, number, note]) => `<div class="panel metric"><span>${label}</span><strong>${number}</strong><small>${note}</small></div>`).join('')
+  $('#snapshot').innerHTML = [['待接单', r.pending + ' 笔'], ['待收款', currency(r.outstanding)], ['会员总余额',currency(r.balance)],
+    ['本期抵扣',currency(r.spent)], ['本期退回',currency(r.refund)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')
+}
+function orderCard(o) {
+  const x = o.extra || { cashDue: o.total }, address = o.address
+  const due = !x.legacy && !x.collectedAt && x.cashDue > 0
+  const open = ['accepted', 'scheduled'].includes(o.state)
+  const slot = o.slotId === 'soon' ? date(o.endsAt) + ' 前送达' : date(o.startsAt) + '–' + clock(o.endsAt)
+  const action = (key, name, main = false) => `<button class="${main ? 'primary' : 'control'}" data-order="${esc(o.id)}" data-action="${key}">${name}</button>`
+  const buttons = []
+  if (!['done','cancelled'].includes(o.state)) buttons.push(action('cancel','取消'))
+  if (o.state === 'pending') buttons.push(action('accept','接单',true))
+  if (open || o.state === 'delivering') buttons.push(action('assign', x.courier ? '改派' : '指派配送'))
+  if (open) buttons.push(action('dispatch',x.courier ? '开始配送' : '老板自送',true))
+  if (o.state === 'delivering') buttons.push(action('complete','确认送达',true))
+  if (o.state === 'done' && due) buttons.push(action('collect','确认收款',true))
+  const items = o.lines.map(l=>`<li><span>${esc(l.name)} <small>${esc(l.spec)}</small></span><span>× ${l.qty}　${currency(l.price*l.qty)}</span></li>`).join('')
+  return `<article class="panel order">
+    <div class="row"><span class="pill ${esc(o.state)}">${o.state === 'done' && due ? '待收款' : states[o.state]}</span><b>${slot}</b></div>
+    <h2>${esc(address.area)} ${esc(address.room)}</h2>
+    <p>${esc(address.name)}　${esc(address.phone)}</p>
+    ${o.note ? '<p class="note">备注　' + esc(o.note) + '</p>' : ''}
+    <ul>${items}</ul>
+    ${o.returns || o.deposit ? `<p>退回 ${o.returns} 个空桶　押金 ${currency(o.deposit)}</p>` : ''}
+    ${x.discount ? '<p>用券抵扣 ' + currency(x.discount) + '</p>' : ''}
+    ${x.giftPaid || x.principalPaid ? '<p>余额抵扣 ' + currency(x.giftPaid + x.principalPaid) + '</p>' : ''}
+    <div class="assignment"><span>接单 · ${esc(x.acceptedName || '待接单')}</span><span>配送 · ${esc(x.courierName || '待指派')}</span></div>
+    <div class="row price"><small>合计 ${currency(o.total)}</small><b>${o.state === 'cancelled' ? '已取消' : x.legacy ? '历史订单 · 无收款记录' : (x.collectedAt ? '已收 ' : '到付 ') + currency(x.cashDue)}</b></div>
+    <div class="actions">${buttons.join('')}</div>
+    <div class="order-time">${date(o.createdAt)} 下单　${esc(o.id)}</div>
+  </article>`
+}
+function renderOrders(result, overview) {
+  orders = result.orders.slice(0, overview ? 4 : pageSize)
+  const id = overview ? '#waiting' : '#cards'
+  $(id).classList.add('cards')
+  $(id).innerHTML = orders.length ? orders.map(orderCard).join('') : empty(overview ? '所有新单都已处理' : '暂无相关订单', '接到新订单时，这里会自动更新。')
+  if (!overview) pager('orders', result.orders.length)
+}
+function renderProducts(data) {
+  products = data.products
+  const active = products.filter(p=>p.active).length
+  $('#inventory').textContent = '在售 ' + active + ' 件　已下架 ' + (products.length-active) + ' 件'
+  $('#catalog').innerHTML = table(['商品','类别','单价','桶型','排序','状态','操作'], products.map((p,i)=>{
+    const src = /^[a-f0-9]{32}$/.test(data.assetVersion) && /^[a-z0-9-]+$/.test(p.id) ? '/assets/' + data.assetVersion + '/products/' + p.id + '.jpg' : ''
+    const photo = `<div class="photo"><svg><use href="#drop"/></svg>${src ? '<img src="' + src + '" alt="">' : ''}</div>`
+    return [`<div class="product">${photo}<div><b>${esc(p.name)}</b><small>${esc(p.spec)} · ${esc(p.id)}</small></div></div>`,esc(p.category),currency(p.price),p.returnable?'循环桶':'免押金',p.position,
+      `<span class="pill ${p.active?'done':''}">${p.active?'在售':'已下架'}</span>`,
+      `<button class="link" data-product="${i}">编辑</button>　<button class="link" data-switch="${i}">${p.active?'下架':'上架'}</button>`]
+  }), '还没有商品')
+  $$('#catalog img').forEach(img => {
+    img.addEventListener('error', () => img.remove())
+    if (img.complete && !img.naturalWidth) img.remove()
+  })
+}
+function renderMembers(data) {
+  people = data.team
+  $('#members').innerHTML = table(['称呼','会员编号','身份','操作'],people.map((p,i)=>[
+    '<b>' + esc(p.name) + '</b>',esc(p.code),roles[p.role],
+    `<button class="link" data-member="${i}">调整</button>　<button class="link red" data-remove="${i}">撤销权限</button>`]),'暂未授权任何成员')
+}
+function renderJournal(data) {
+  if (data.recharges) {
+    const headers = ['创建时间','充值单号','会员编号','状态','本金','赠金','到账时间','微信交易号']
+    const rows = data.recharges.slice(0,pageSize).map(r=>[
+      iso(r.createdAt).slice(0,19).replace('T',' '),r.id,r.member,
+      ({paid:'已到账',pending:'待确认',closed:'已关闭'})[r.state] || r.state,currency(r.amount),currency(r.bonus),
+      r.paidAt ? iso(r.paidAt).slice(0,19).replace('T',' ') : '—',r.transactionId || '—'
+    ])
+    csv=[headers,...rows]
+    $('#csv').disabled=!rows.length
+    $('#journal').innerHTML=table(headers,rows.map(row=>row.map(esc)),'此条件下暂无充值单')
+    pager('ledger',data.recharges.length)
+    return
   }
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.message || '操作失败')
-  return data
+  const headers = ['时间','事项','金额','现金流入','本金变动','赠金变动','关联单号','会员编号','经手人','说明']
+  const rows = data.entries.slice(0,pageSize).map(e=>[
+    iso(e.createdAt).slice(0,19).replace('T',' '), kinds[e.kind] || e.kind, e.amount ? currency(e.amount) : '—', signed(e.cash),
+    signed(e.principal), signed(e.gift),e.reference || '—',e.member || '—',e.operator || '—',
+    e.kind === 'role' ? e.note.replace(/owner|courier|customer/g, k => roles[k]) : (e.note || '—')
+  ])
+  csv=[headers,...rows]
+  $('#csv').disabled=!rows.length
+  $('#journal').innerHTML=table(headers,rows.map(row=>row.map(esc)),'此条件下暂无流水')
+  pager('ledger',data.entries.length)
+}
+function exportPage() {
+  if (!token || view !== 'ledger' || csv.length <= 1) return
+  const field = v => {
+    const s = String(v)
+    return '"' + (/^\s*[=+@\-\t\r]/.test(s) ? "'" : '') + s.replaceAll('"','""') + '"'
+  }
+  const blob = new Blob(['\ufeff' + csv.map(row=>row.map(field).join(',')).join('\r\n')], {type:'text/csv;charset=utf-8'})
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(blob)
+  link.download='清屿送水-流水-'+iso(Date.now()).slice(0,10)+'-第'+(offset/pageSize+1)+'页.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+function renderOffers(data) {
+  $('#capabilities').textContent = '微信充值' + (data.paymentEnabled ? '已配置' : '未开通') + '　·　微信订阅提醒' + (data.notificationsEnabled?'已配置':'未配置')
+  for (const [k,v] of Object.entries(data.offer)) if ($('#program').elements[k]) $('#program').elements[k].value = k === 'days' ? v : v/100
 }
 
-function actionButton(order, action, label) {
-  const button = document.createElement('button')
-  button.textContent = label
-  if (action !== 'cancel') button.className = 'primary'
-  button.addEventListener('click', async () => {
-    if (loading) return
-    const early = action === 'dispatch' && order.startsAt > Date.now() + 30 * 60000
-    const question = early ? '还未到预约时段，确定提前配送？' : label + '？'
-    if ((early || action === 'cancel' || action === 'complete') && !window.confirm(question)) return
-    button.disabled = true
-    loading = true
-    const seq = sequence
-    let message = ''
-    try {
-      await request('/' + encodeURIComponent(order.id) + '/' + action, 'POST')
-    } catch (error) {
-      message = error.message
-    } finally {
-      if (seq === sequence) {
-        loading = false
-        button.disabled = false
-        await refresh()
-      }
-      if (message) $('#message').textContent = message
+function updatePending(rows) {
+  const ids = rows.map(o=>o.id)
+  const fresh = lastPending && ids.some(id=>!lastPending.includes(id))
+  lastPending=ids
+  const count=ids.length===100?'99+':String(ids.length)
+  $('#badge').hidden=!ids.length
+  $('#badge').textContent=count
+  document.title=(ids.length?'('+count+') ':'')+'清屿送水 · 水站管理'
+  if (fresh) {
+    flash('有新的送水订单')
+    if (notifications && 'Notification' in window && Notification.permission==='granted') {
+      const notification=new Notification('清屿送水 · 新订单',{body:'有新的送水订单等待接单',tag:'water-orders'})
+      notification.onclick=()=>{window.focus();navigate('orders')}
     }
-  })
-  return button
+  }
 }
-
-function card(order) {
-  const node = $('#order').content.firstElementChild.cloneNode(true)
-  function text(selector, value) {
-    const element = node.querySelector(selector)
-    element.textContent = value
-    element.hidden = false
-  }
-  const { name, phone, area, room } = order.address
-  text('.state', states[order.state])
-  text('.time', date(order.createdAt) + ' 下单')
-  text('.address', area + ' ' + room)
-  text('.customer', name + '　' + phone)
-  const slot = order.slotId === 'soon'
-    ? date(order.endsAt) + ' 前送达'
-    : date(order.startsAt) + '–' + date(order.endsAt, true)
-  text('.slot', slot)
-  if (order.note) text('.note', '备注　' + order.note)
-  for (const line of order.lines) {
-    const row = document.createElement('li')
-    row.className = 'row'
-    const item = document.createElement('span')
-    item.textContent = line.name + '　' + line.spec
-    const qty = document.createElement('span')
-    qty.textContent = '× ' + line.qty + '　' + currency(line.qty * line.price)
-    row.append(item, qty)
-    node.querySelector('ul').append(row)
-  }
-  if (order.returns || order.deposit) {
-    text('.deposit', '退回空桶 ' + order.returns + ' 个　水桶押金 ' + currency(order.deposit))
-  }
-  text('.total', currency(order.total))
-  text('.number', '订单号 ' + order.id)
-  const next = actions[order.state]
-  if (next) {
-    node.querySelector('.actions').append(actionButton(order, 'cancel', '取消订单'), actionButton(order, ...next))
-  }
-  return node
-}
-
-async function refresh() {
-  if (loading || !token) return
-  loading = true
-  const seq = ++sequence
-  $('#message').textContent = ''
+async function refresh(silent=false) {
+  if (!token || busy || $('#editor').open) return
+  const seq=++generation
+  $('#refresh').disabled=true
   try {
-    const result = await request('?state=' + filter + '&limit=' + (pageSize + 1) + '&offset=' + offset)
-    if (seq !== sequence) return
-    if (!result.orders.length && offset > 0) {
-      offset = Math.max(0, offset - pageSize)
-      loading = false
-      return refresh()
+    const pending=request('/orders?state=pending&limit=100')
+    const load = {
+      overview:()=>request('/summary'+since()),
+      orders:()=>request('/orders?state='+state+'&limit=21&offset='+offset),
+      goods:()=>request('/products'),
+      team:()=>request('/team'),
+      ledger:()=>request((filter.category==='recharges'?'/recharges?':'/entries?')+new URLSearchParams({...filter,offset,limit:21})),
+      offers:()=>request('/offers')
     }
-    const cards = result.orders.slice(0, pageSize).map(card)
-    if (!cards.length) {
-      const empty = document.createElement('p')
-      empty.className = 'muted'
-      empty.textContent = '暂无相关订单'
-      cards.push(empty)
+    const [batch,result]=await Promise.all([pending, silent && !['overview','orders'].includes(view) ? null : load[view]()])
+    if(seq!==generation||!token)return
+    updatePending(batch.orders)
+    if (result) {
+      if (view==='overview') {renderSummary(result);renderOrders(batch,true)}
+      if (view==='orders') renderOrders(result,false)
+      if (view==='team') renderMembers(result)
+      if (view==='goods') renderProducts(result)
+      if (view==='ledger') renderJournal(result)
+      if (view==='offers') renderOffers(result)
     }
-    $('#orders').replaceChildren(...cards)
-    $('#pages').hidden = !offset && result.orders.length <= pageSize
-    $('#prev').disabled = !offset
-    $('#next').disabled = result.orders.length <= pageSize
-    $('#page').textContent = '第 ' + (offset / pageSize + 1) + ' 页'
-    $('#stamp').textContent = date(Date.now(), true) + ' 更新'
-    $('#desk').hidden = false
-    $('#logout').hidden = false
-    $('#gate').hidden = true
-  } catch (error) {
-    $('#message').textContent = error instanceof TypeError ? '连接失败，请检查送水服务' : error.message
+    $('#stamp').textContent=clock(Date.now())+' 更新'
+    $('#date').textContent=iso(Date.now()).slice(0,10).replace('-',' 年 ').replace('-',' 月 ')+' 日'
+    $('#gate').hidden=true
+    $('#desk').hidden=false
+    $('#error').hidden=true
+  } catch (err) {
+    if (!token || !$('#gate').hidden) flash(errorMessage(err))
+    else if (seq===generation) {
+      $('#error').hidden=false
+      $('#error').textContent=errorMessage(err)+'，请刷新后重试。'
+    }
   } finally {
-    if (seq === sequence) loading = false
+    if (seq===generation) $('#refresh').disabled=false
+    $('#login button').disabled=false
   }
 }
-
-$('form').addEventListener('submit', async event => {
-  event.preventDefault()
-  if (loading) return
-  token = $('#credential').value.trim()
-  $('#credential').value = ''
-  await refresh()
-})
-$('#logout').addEventListener('click', logout)
-$('#refresh').addEventListener('click', refresh)
-for (const option of document.querySelectorAll('.segments button')) {
-  option.addEventListener('click', () => {
-    if (loading) return
-    $('.segments [aria-pressed="true"]').setAttribute('aria-pressed', 'false')
-    option.setAttribute('aria-pressed', 'true')
-    filter = option.dataset.state
-    offset = 0
-    refresh()
-  })
+function navigate(next) {
+  if(!token||busy||!tabs[next])return
+  view=next
+  offset=0
+  $$('.view').forEach(panel=>{panel.hidden=panel.id!==next})
+  $$('nav button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===next)))
+  $('#heading').textContent=tabs[next]
+  window.scrollTo(0,0)
+  refresh()
 }
-$('#next').addEventListener('click', () => { if (!loading) { offset += pageSize; refresh() } })
-$('#prev').addEventListener('click', () => { if (!loading) { offset = Math.max(0, offset - pageSize); refresh() } })
-setInterval(() => { if (!document.hidden && !$('#desk').hidden) refresh() }, 10000)
+function dialog(title,html,save,label='保存') {
+  if (busy||!token) return
+  generation++
+  editing=save
+  $('#title').textContent=title
+  $('#fields').innerHTML=html
+  $('#edit-error').textContent=''
+  $('#save').textContent=label
+  $('#editor').showModal()
+}
+const field = (label,k,value='',type='text',attrs='required') => `<label>${label}<input type="${type}" name="${k}" value="${esc(value)}" ${attrs}></label>`
+const pair = (a,b)=>'<div class="pair">'+a+b+'</div>'
+const select = (label,k,values,chosen)=>`<label>${label}<select required name="${k}">${Object.entries(values).map(([v,name])=>`<option value="${esc(v)}" ${v===chosen?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`
+function memberForm(existing) {
+  const m=existing || {code:'',name:'',role:'courier'}
+  const cfg = existing?'readonly required':'required minlength="12" maxlength="12" autocomplete="off"'
+  dialog(existing?'调整成员':'授权成员',
+    field('会员编号','code',m.code,'text',cfg)+field('员工称呼','name',m.name,'text','required maxlength="24"')+
+    select('身份','role',{courier:'送水工',owner:'老板'},m.role)+
+    '<p class="hint">请当面核对会员编号。老板可以查看全部配送、客户联系信息及经营数据。</p>',
+    async data=>{
+      data.code=data.code.trim().toUpperCase()
+      if(!/^[A-Z2-7]{12}$/.test(data.code))throw Error('请核对会员编号')
+      if(!window.confirm(`将 ${data.name}（${data.code}）授权为${roles[data.role]}？`))return false
+      await request('/team','PUT',data)
+    },'确认授权')
+}
+function productForm(p) {
+  const initial=p||{id:'',name:'',price:0,unit:'桶',category:'桶装水',spec:'',feature:'',description:'',position:products.length+1,returnable:false}
+  dialog(p?'编辑商品':'新增商品',
+    field('商品名称','name',initial.name,'text','required maxlength="48"')+
+    pair(field('编号','id',initial.id,'text',p?'readonly':'required maxlength="32" pattern="[a-z0-9][a-z0-9\\-]{0,31}" placeholder="如 spring-12"'),select('类别','category',{'桶装水':'桶装水','瓶装水':'瓶装水','配件':'配件'},initial.category))+
+    pair(field('售价（元）','price',initial.price/100 || '','number','required min=".01" step=".01"'),field('单位','unit',initial.unit,'text','required maxlength="6"'))+
+    pair(field('规格','spec',initial.spec,'text','required maxlength="48"'),field('标签','feature',initial.feature,'text','maxlength="30"'))+
+    pair(field('排序','position',initial.position,'number','required min="0" max="99999"'),select('水桶回收','returnable',{'true':'需要换桶','false':'无需换桶'},String(initial.returnable)))+
+    `<label>商品介绍<textarea name="description" maxlength="240">${esc(initial.description)}</textarea></label>`+
+    (p?'':'<p class="hint">新商品先存为下架。请核对价格和图片后上架。</p>'),
+    data=>request('/products'+(p?'/'+encodeURIComponent(p.id):''),p?'PUT':'POST',{...data,price:cents(data.price),position:Number(data.position),returnable:data.returnable==='true',active:p?p.active:false}))
+}
+async function run(job,button) {
+  if(busy||!token)return
+  busy=true
+  generation++
+  button.disabled=true
+  let updated=false
+  try {
+    const result=await job()
+    if(result===false||!token)return
+    if($('#editor').open)$('#editor').close()
+    flash('已保存')
+    updated=true
+  } catch (err) {
+    if($('#editor').open)$('#edit-error').textContent=errorMessage(err)
+    else flash(errorMessage(err))
+  } finally {
+    busy=false
+    button.disabled=false
+    if(updated)await refresh()
+  }
+}
+async function handleOrder(button) {
+  const o=orders.find(row=>row.id===button.dataset.order)
+  if(!o)return
+  const action=button.dataset.action
+  const path='/orders/'+encodeURIComponent(o.id)+'/'+action
+  if(action==='assign') {
+    try {
+      const data=await request('/team')
+      if(!data.team.length)return flash('请先在「水站成员」中授权配送人员')
+      const choices=Object.fromEntries(data.team.map(m=>[m.code,m.name+' · '+roles[m.role]]))
+      dialog('选择配送人',`<p>${esc(o.address.area)} · ${esc(o.address.room)}</p>`+select('配送人','code',choices,o.extra.courier),
+        form=>request(path,'POST',form),'确认指派')
+    } catch(err){flash(errorMessage(err))}
+    return
+  }
+  const confirmations={
+    cancel:'确定取消此订单？已抵扣余额会退回，优惠券恢复原有效期。',
+    dispatch:'确认由'+(o.extra.courierName || '老板（网页后台）')+'开始配送？',
+    complete:'确认已送达？'+(o.extra.cashDue?'到付订单还需单独确认收款。':''),
+    collect:'请核实已收到 '+currency(o.extra.cashDue)+'，确认后会记入流水。'
+  }
+  if(confirmations[action]&&!window.confirm(confirmations[action]))return
+  await run(()=>request(path,'POST'),button)
+}
+$('#login').addEventListener('submit',event=>{
+  event.preventDefault()
+  if($('#login button').disabled)return
+  token=$('#credential').value.trim()
+  $('#credential').value=''
+  if(!token)return
+  $('#login button').disabled=true
+  navigate('overview')
+})
+$('#logout').onclick=logout
+$('#refresh').onclick=()=>refresh()
+$('#all-orders').onclick=()=>navigate('orders')
+$('#add-member').onclick=()=>memberForm()
+$('#add-product').onclick=()=>productForm()
+$('#csv').onclick=exportPage
+$('#close').onclick=$('#cancel').onclick=()=>$('#editor').close()
+$('#editor').onclose=()=>{ $('#fields').replaceChildren();editing=null;$('#refresh').disabled=false }
+$('#edit').onsubmit=e=>{
+  e.preventDefault()
+  if(editing)run(()=>editing(Object.fromEntries(new FormData(e.target))),$('#save'))
+}
+$('#filter').onsubmit=e=>{
+  e.preventDefault()
+  filter=Object.fromEntries(new FormData(e.target))
+  filter.ref=filter.ref.trim()
+  offset=0
+  refresh()
+}
+$('#program').onsubmit=e=>{
+  e.preventDefault()
+  const data=Object.fromEntries(new FormData(e.target))
+  run(()=>{
+    for(const k of Object.keys(data))data[k]=k==='days'?Number(data[k]):cents(data[k])
+    if(data.bonus>data.recharge)throw Error('赠金不能超过充值本金')
+    if(!confirm('保存活动设置？新规则将在后续符合条件的交易中生效。'))return false
+    return request('/offers','PUT',data)
+  },$('#program button'))
+}
+$('#coupon').onsubmit=e=>{
+  e.preventDefault()
+  const data=Object.fromEntries(new FormData(e.target))
+  run(async()=>{
+    data.amount=cents(data.amount);data.minimum=cents(data.minimum);data.days=Number(data.days)
+    data.code=data.code.trim().toUpperCase()
+    if(!confirm('确认给 '+data.code+' 发一张 '+currency(data.amount)+' 优惠券？'))return false
+    const signature=JSON.stringify(data)
+    if(couponAttempt?.signature!==signature)couponAttempt={signature,key:crypto.randomUUID().replaceAll('-','')}
+    await request('/coupons','POST',data,couponAttempt.key)
+    couponAttempt=null
+    $('#coupon').reset()
+  },$('#coupon button'))
+}
+$('#notify').onclick=async()=>{
+  if(!('Notification' in window))return flash('当前浏览器不支持通知')
+  notifications=!notifications&&await Notification.requestPermission()==='granted'
+  $('#notify').textContent=notifications?'关闭浏览器新单提醒':'开启浏览器新单提醒'
+  flash(notifications?'保持此页面打开即可接收提醒':'未开启浏览器提醒')
+}
+$('#desk').addEventListener('click',e=>{
+  const b=e.target.closest('button')
+  if(!b||busy||!token)return
+  const d=b.dataset
+  if(d.tab)return navigate(d.tab)
+  if(d.value){
+    $$('#'+b.parentElement.id+' button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)))
+    if(b.parentElement.id==='state')state=d.value
+    else period=d.value
+    offset=0;refresh()
+  }
+  if(d.move){offset=Math.max(0,offset+Number(d.move)*pageSize);refresh()}
+  if(d.member!==undefined)memberForm(people[d.member])
+  if(d.product!==undefined)productForm(products[d.product])
+  if(d.remove!==undefined){
+    const p=people[d.remove]
+    if(confirm('撤销 '+p.name+' 的水站权限？顾客账号不受影响。'))run(()=>request('/team','PUT',{code:p.code,role:'customer',name:''}),b)
+  }
+  if(d.switch!==undefined){
+    const p=products[d.switch]
+    if(confirm((p.active?'下架':'上架')+'「'+p.name+' · '+p.spec+'」？'))run(()=>request('/products/'+encodeURIComponent(p.id)+'/status','POST',{active:!p.active}),b)
+  }
+  if(d.order)handleOrder(b)
+})
+setInterval(()=>{if(token&&!$('#desk').hidden&&(!document.hidden||notifications))refresh(true)},10000)

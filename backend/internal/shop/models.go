@@ -56,8 +56,8 @@ type Product struct {
 	Description string `json:"description" gorm:"size:512;not null"`
 	Price       int64  `json:"price" gorm:"not null"`
 	Returnable  bool   `json:"returnable" gorm:"not null"`
-	Position    int    `json:"-" gorm:"not null"`
-	Active      bool   `json:"-" gorm:"not null"`
+	Position    int    `json:"position" gorm:"not null"`
+	Active      bool   `json:"active" gorm:"not null"`
 }
 
 type Amounts struct {
@@ -80,6 +80,7 @@ type Order struct {
 	EndsAt      int64   `json:"endsAt" gorm:"not null"`
 	Note        string  `json:"note" gorm:"size:160;not null"`
 	Amounts     `gorm:"embedded"`
+	Extra       *OrderInfo  `json:"extra,omitempty" gorm:"-"`
 	Lines       []OrderLine `json:"lines" gorm:"foreignKey:OrderID"`
 	CreatedAt   int64       `json:"createdAt" gorm:"autoCreateTime:milli;index:idx_history"`
 	UpdatedAt   int64       `json:"updatedAt" gorm:"autoUpdateTime:milli"`
@@ -99,7 +100,10 @@ type OrderLine struct {
 }
 
 func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(&Customer{}, &Address{}, &Product{}, &Order{}, &OrderLine{})
+	if err := db.AutoMigrate(&Customer{}, &Address{}, &Product{}, &Order{}, &OrderLine{}); err != nil {
+		return err
+	}
+	return InstallStation(db)
 }
 
 func Seed(db *gorm.DB) error {

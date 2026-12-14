@@ -16,9 +16,10 @@ import (
 
 type PlaceInput struct {
 	Purchase
-	AddressID     string `json:"addressId"`
-	Note          string `json:"note"`
-	ExpectedTotal int64  `json:"expectedTotal"`
+	AddressID      string `json:"addressId"`
+	Note           string `json:"note"`
+	ExpectedTotal  int64  `json:"expectedTotal"`
+	ExpectedWallet int64  `json:"expectedWallet,omitempty"`
 }
 
 var validKey = regexp.MustCompile("^[a-z0-9_-]{16,64}$")
@@ -49,7 +50,7 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 				return ReusedKey
 			}
 			replay = true
-			return nil
+			return attach(tx, Scope{CustomerID: owner}, []*Order{&order})
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -59,11 +60,19 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 			return notFound(err)
 		}
 		now := s.Now()
+		m, err := account(tx, owner, now.UnixMilli())
+		if err != nil {
+			return err
+		}
 		q, err := makeQuote(tx.Clauses(clause.Locking{Strength: "UPDATE"}), in.Purchase, now)
 		if err != nil {
 			return err
 		}
-		if q.Total != in.ExpectedTotal {
+		x, err := computeBenefits(tx, owner, in.Purchase, &q, now.UnixMilli(), true)
+		if err != nil {
+			return err
+		}
+		if q.Total != in.ExpectedTotal || x.GiftPaid+x.PrincipalPaid != in.ExpectedWallet {
 			return PriceChanged
 		}
 		order = Order{
@@ -72,27 +81,42 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 			SlotID: q.Slot.ID, StartsAt: q.Slot.StartsAt, EndsAt: q.Slot.EndsAt,
 			Amounts: q.Amounts, Lines: q.Lines, CreatedAt: now.UnixMilli(),
 		}
-		return tx.Create(&order).Error
+		if err = tx.Create(&order).Error; err != nil {
+			return err
+		}
+		if err = applyOrder(tx, order, &m, x, now.UnixMilli()); err != nil {
+			return err
+		}
+		order.Extra = &x
+		return queueNotices(tx, order.ID, "new", "", now.UnixMilli())
 	})
 	return order, replay, err
 }
 
 // Scope is created only from the verified customer session or the merchant middleware.
 type Scope struct {
-	CustomerID uint64
-	Merchant   bool
+	CustomerID       uint64
+	Merchant         bool
+	Role, Code, Name string
 }
 
 func (scope Scope) orders(db *gorm.DB) *gorm.DB {
 	if !scope.Merchant {
 		return db.Where("customer_id = ?", scope.CustomerID)
 	}
+	if scope.Role == RoleCourier {
+		return db.Where("(state = ? OR id IN (SELECT order_id FROM order_infos WHERE accepted_by = ? OR courier = ?))", "pending", scope.Code, scope.Code)
+	}
 	return db
 }
 
 func (s *Service) Find(ctx context.Context, scope Scope, id string) (Order, error) {
 	var order Order
-	err := includeLines(scope.orders(s.DB.WithContext(ctx))).Where("id = ?", id).Take(&order).Error
+	db := s.DB.WithContext(ctx)
+	err := includeLines(scope.orders(db)).Where("id = ?", id).Take(&order).Error
+	if err == nil {
+		err = attach(db, scope, []*Order{&order})
+	}
 	return order, notFound(err)
 }
 
@@ -103,6 +127,11 @@ func (s *Service) List(ctx context.Context, scope Scope, state string, offset, l
 	case "", "all":
 	case "active":
 		query = query.Where("state IN ?", []string{"pending", "accepted", "scheduled", "delivering"})
+	case "unpaid":
+		if !scope.Merchant {
+			return nil, Forbidden
+		}
+		query = query.Where("state = ? AND id IN (SELECT order_id FROM order_infos WHERE cash_due > 0 AND collected_at = 0)", "done")
 	case "pending", "accepted", "scheduled", "delivering", "done", "cancelled":
 		query = query.Where("state = ?", state)
 	default:
@@ -112,6 +141,13 @@ func (s *Service) List(ctx context.Context, scope Scope, state string, offset, l
 		return nil, Invalid
 	}
 	err := includeLines(query).Order("created_at DESC, id DESC").Limit(limit).Offset(offset).Find(&orders).Error
+	if err == nil {
+		ptrs := make([]*Order, len(orders))
+		for i := range orders {
+			ptrs[i] = &orders[i]
+		}
+		err = attach(s.DB.WithContext(ctx), scope, ptrs)
+	}
 	return orders, err
 }
 
@@ -147,22 +183,5 @@ func transition(o Order, merchant bool, action string, now time.Time) (string, e
 }
 
 func (s *Service) Change(ctx context.Context, scope Scope, id, action string) (Order, error) {
-	var o Order
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := includeLines(scope.orders(tx)).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&o).Error
-		if err != nil {
-			return notFound(err)
-		}
-		now := s.Now()
-		next, err := transition(o, scope.Merchant, action, now)
-		if err != nil {
-			return err
-		}
-		o.State = next
-		if next == "done" || next == "cancelled" {
-			o.FinishedAt = now.UnixMilli()
-		}
-		return tx.Model(&o).Select("State", "FinishedAt", "UpdatedAt").Updates(&o).Error
-	})
-	return o, err
+	return s.UpdateOrder(ctx, scope, id, action, "")
 }

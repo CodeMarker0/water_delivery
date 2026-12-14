@@ -75,11 +75,11 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 ## 顾客与水站
 
-- 小程序的「我的 → 调试数据源」只在微信开发者工具中显示。选择「本机联调」后由服务端签发随机设备凭证，清空小程序储存会失去该开发身份。演示地址和模拟订单不会上传。
+- 小程序的「我的 → 调试数据源」只在微信开发者工具中显示。选择「本机联调」后由服务端签发随机设备凭证，清空小程序储存会失去该开发身份。演示地址和模拟订单不会上传。工作台授权、充值、发券、接单通知等操作请看[水站说明](../deploy/station.md)。
 - [水站接单台](http://127.0.0.1:8090/merchant/) 使用 `MERCHANT_TOKEN`，管理凭证只保存在打开的页面内存，刷新后需要重新输入。不要放进小程序、URL 或源码。接单台每 10 秒刷新一次，小程序对进行中的订单定期刷新。
 - 开发模式仅供本机联调。正式接入时，用自己的 AppID 导入项目，将 [api.js](../miniprogram/lib/api.js) 中的 `productionOrigin` 配为小程序的 request 和 downloadFile 合法域名。服务端设为 `AUTH_MODE=wechat`，配置相同的 AppID 和对应 AppSecret。服务端使用登录码换取身份后签发自己的会话，客户端拿不到 AppSecret 和微信会话密钥。
 - [Oracle 部署](../deploy/README.md)使用独立配置。在 `catalog` 模式下，商品接口的 `orderingEnabled` 为 false，登录、顾客地址和订单接口统一返回 503 和 `ordering_disabled`。商家接口继续校验管理凭证。
-- 业务采用货到付款。正式多员工使用前还需要独立员工账号、权限、审计、访问限速、凭证管理及隐私保护。暂无在线支付、退款、库存扣减、配送范围校验或真实物流通知。
+- 网页密钥仅给可信管理员使用，员工通过本人微信会话和服务端角色鉴权。线上充值与微信消息均需另行配置，默认关闭。公开运营前需核对资质和隐私告知、商户对账、访问限速、备份和密钥管理。
 
 ## API 速查
 
@@ -92,7 +92,12 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | DELETE | `/session` | 注销当前会话，默认有效期 7 天 |
 | GET / POST | `/addresses` | 地址列表或新增地址。首条自动设为默认 |
 | PUT / DELETE | `/addresses/:id` | 仅允许修改或删除自己的地址 |
-| POST | `/orders/quote` | 提交 `items`、`returns`、`slotId`，返回商品明细与计价 |
+| GET | `/me` | 当前会员、角色、可用优惠券、活动和能力开关 |
+| POST | `/referral` | 在首次下单前关联独立的推荐标识 |
+| GET | `/wallet/entries` | 本人本金和赠金流水 |
+| POST / GET | `/wallet/recharges`、`/wallet/recharges/:id` | 按服务端套餐发起微信充值或查询本人充值单 |
+| POST | `/pay/notify` | 仅配置微信支付后启用，使用平台签名验签及 API v3 解密 |
+| POST | `/orders/quote` | 提交 `items`、`returns`、`slotId` 和可选抵扣信息，返回商品明细与计价 |
 | POST | `/orders` | 确认下单，服务端在事务内重新计价 |
 | GET | `/orders`、`/orders/:id` | 本人订单列表、订单详情 |
 | POST | `/orders/:id/cancel`、`/orders/:id/receive` | 发货前取消、配送后确认收货 |
@@ -100,6 +105,17 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | POST | `/merchant/orders/:id/accept` | 接单。预约单进入 `scheduled`，即时单进入 `accepted` |
 | POST | `/merchant/orders/:id/dispatch` | 开始配送，状态变为 `delivering` |
 | POST | `/merchant/orders/:id/complete`、`/merchant/orders/:id/cancel` | 确认送达、取消未完成订单 |
+| POST | `/merchant/orders/:id/assign`、`/merchant/orders/:id/collect` | 按员工编号指派，或确认一笔已送达订单的到付收款 |
+| GET / PUT | `/merchant/team` | 读取员工或按 `code`、`name`、`role` 调整授权 |
+| GET / POST | `/merchant/products` | 列出含已下架商品的目录或新增商品 |
+| PUT / POST | `/merchant/products/:id`、`/merchant/products/:id/status` | 编辑商品、按 `active` 上下架 |
+| GET | `/merchant/summary`、`/merchant/entries`、`/merchant/recharges` | 日期汇总、分类流水、微信充值对账 |
+| GET / PUT | `/merchant/offers` | 读取或配置充值加赠、新客与推荐优惠 |
+| POST | `/merchant/coupons` | 按会员编号发券，需要 `Idempotency-Key` |
+
+小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可管理商品、查看经营数据。只有网页密钥能授予或撤销老板权限。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
+
+报价和下单省略 `returns` 时默认退回全部循环桶，明确填写 0 为不交空桶。使用优惠券传入 `couponId`，抵扣余额传入 `useWallet=true` 并在提交时给出 `expectedWallet`。金额均为分。`expectedTotal` 为扣除优惠券后的订单金额，`extra.cashDue` 为再扣余额后的到付金额。
 
 列表参数为 `state`、`offset` 和 `limit`。可选状态包括 `all`、`active`、`pending`、`accepted`、`scheduled`、`delivering`、`done`、`cancelled`。默认每页 50 条，最多 100 条。
 

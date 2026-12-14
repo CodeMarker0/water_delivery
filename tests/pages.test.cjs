@@ -73,11 +73,16 @@ test('home to direct checkout preserves the bag, clamps returns and prevents dup
   const checkout = instance('pages/checkout/index')
   checkout.onLoad({ buy: 'island', qty: '1' })
   checkout.onShow()
-  assert.equal(checkout.data.bill.total, '48')
+  assert.equal(checkout.data.bill.total, '18')
+  assert.equal(checkout.data.bill.returns, 1)
   checkout.adjust(event('island', 1))
-  checkout.adjust(event('returns', 1))
+  assert.equal(checkout.data.bill.returns, 2)
+  assert.equal(checkout.data.bill.total, '36')
+  checkout.adjust(event('returns', -1))
   assert.equal(checkout.data.bill.total, '66')
-  checkout.adjust(event('returns', 1))
+  checkout.adjust(event('island', 1))
+  assert.equal(checkout.data.bill.returns, 1)
+  checkout.adjust(event('island', -1))
   checkout.adjust(event('island', -1))
   assert.equal(checkout.data.bill.returns, 1)
   assert.equal(checkout.data.bill.total, '18')
@@ -124,7 +129,7 @@ test('repeated address selection preserves the checkout quantity, deposit and ch
   stack.push(checkout)
   checkout.onLoad({ buy: 'island', qty: '2' })
   checkout.onShow()
-  checkout.adjust(event('returns', 1))
+  checkout.adjust(event('returns', -1))
   const slot = checkout.data.days.at(-1).slots[1]
   checkout.changeSlot(event(slot.id))
   for (const id of ['a2', 'a1']) {
@@ -138,7 +143,7 @@ test('repeated address selection preserves the checkout quantity, deposit and ch
   }
 })
 
-test('customer can confirm delivery, then reorder without copying a prior deposit credit', () => {
+test('reordering defaults to exchanging every returnable barrel, regardless of the last order', () => {
   let target = ''
   global.wx = {
     getStorageSync() {}, setStorageSync() {},
@@ -162,6 +167,6 @@ test('customer can confirm delivery, then reorder without copying a prior deposi
   checkout.onShow()
   assert.equal(checkout.data.bill.count, 2)
   assert.equal(checkout.data.note, '')
-  assert.equal(checkout.data.bill.returns, 0)
-  assert.equal(checkout.data.bill.total, '96')
+  assert.equal(checkout.data.bill.returns, 2)
+  assert.equal(checkout.data.bill.total, '36')
 })

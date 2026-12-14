@@ -31,6 +31,9 @@ test('cart changes never mutate the previous selection or add unknown items', ()
 })
 
 test('only returnable barrels accrue a deposit, capped at this purchase', () => {
+  assert.equal(summarize({ island: 3, 'island-small': 2, pure: 1 }).returns, 3)
+  assert.equal(summarize({ island: 3 }).deposit, '0')
+  assert.equal(summarize({ island: 3 }, 0).deposit, '90')
   const cart = { island: 2, spring: 1, pure: 1, pump: 1 }
   const bill = summarize(cart, 1)
   assert.equal(bill.count, 5)

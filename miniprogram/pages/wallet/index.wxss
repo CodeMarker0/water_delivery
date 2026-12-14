@@ -1,0 +1,20 @@
+.wallet { padding-top: 28rpx; }
+.balance-panel { background: #126ae1; color: #fff; padding: 42rpx 42rpx 32rpx; border-radius: 40rpx; }
+.balance { font-size: 78rpx; font-weight: 650; letter-spacing: -2rpx; margin: 2rpx 0 16rpx; }
+.balance-parts { border-top: 1rpx solid rgba(255,255,255,.25); padding-top: 25rpx; font-size: 28rpx; }
+.balance-panel .label { color: #deefff; }
+.pay { color: #126ae1; border-radius: 80rpx; padding: 15rpx 34rpx; font-weight: 600; background: white; }
+.drop { width: 110rpx; height: 110rpx; filter: brightness(0) invert(1); opacity: .3; }
+.offer { margin: 20rpx 18rpx 0; color: var(--gray); font-size: 25rpx; }
+.tabs { margin: 42rpx 0 26rpx; background: #e8e8ed; padding: 5rpx; border-radius: 21rpx; }
+.tabs .fill { text-align: center; font-size: 27rpx; padding: 13rpx 0; border-radius: 17rpx; }
+.tabs .selected { background: #fff; font-weight: 600; box-shadow: 0 2rpx 7rpx rgba(30,35,48,.11); }
+.net { text-align: right; }
+.cell { min-height: 134rpx; }
+.wallet-empty { text-align: center; padding: 78rpx 10rpx; }
+.wallet-empty .muted { margin-top: 12rpx; }
+.small { font-size: 23rpx; margin-top: 6rpx; }
+.voucher { padding: 30rpx; }
+.face { width: 150rpx; font-size: 40rpx; font-weight: 700; }
+.use { color: var(--blue); font-size: 27rpx; background: #eef5ff; padding: 15rpx 24rpx; border-radius: 44rpx; }
+.secondary { margin: 24rpx 0; }

@@ -16,6 +16,7 @@ page { background: #fff; }
 .scene-image.extend { transform: translateY(-100%) scaleY(-1); }
 .cover-copy { position: absolute; left: 48rpx; top: 239rpx; color: #0c2237; }
 .cover-title { font-size: 68rpx; font-weight: 700; line-height: 1.22; letter-spacing: -1.9rpx; }
+.cover-title,.cover-sub { max-width: 400rpx; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cover-sub { margin-top: 13rpx; font-size: 29rpx; font-weight: 400; color: #344c63; letter-spacing: .2rpx; }
 .order-now {
   height: 78rpx; min-height: 40px; padding: 0 30rpx; margin-top: 44rpx; display: inline-flex;

@@ -25,12 +25,34 @@ type API struct {
 	shop   *shop.Service
 	cache  *redis.Client
 	client *http.Client
+	pay    *paymentGateway
 }
 
 func New(cfg config.Config, service *shop.Service, cache *redis.Client) *gin.Engine {
-	a := &API{cfg: cfg, shop: service, cache: cache, client: &http.Client{
-		Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	return (&API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}).routes()
+}
+
+func wechatClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func Runtime(ctx context.Context, cfg config.Config, service *shop.Service, cache *redis.Client) (*gin.Engine, error) {
+	a := &API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}
+	if cfg.PayEnabled {
+		gateway, err := newGateway(ctx, cfg)
+		if err != nil {
+			return nil, errors.New("cannot initialize WeChat Pay, check merchant configuration and PEM files")
+		}
+		a.pay = gateway
+	}
+	if cfg.TemplateID != "" && cfg.AuthMode == "wechat" {
+		go a.sendNotices(ctx)
+	}
+	return a.routes(), nil
+}
+
+func (a *API) routes() *gin.Engine {
+	cfg := a.cfg
 	r := gin.New()
 	r.SetTrustedProxies(nil)
 	r.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
@@ -68,12 +90,19 @@ func New(cfg config.Config, service *shop.Service, cache *redis.Client) *gin.Eng
 	user.GET("/orders/:id", a.detail)
 	user.POST("/orders/:id/cancel", a.change("cancel"))
 	user.POST("/orders/:id/receive", a.change("receive"))
-	merchant := v.Group("/merchant", a.merchant)
-	merchant.GET("/orders", a.orders)
-	merchant.GET("/orders/:id", a.detail)
-	for _, action := range []string{"accept", "dispatch", "complete", "cancel"} {
-		merchant.POST("/orders/:id/"+action, a.change(action))
+	user.GET("/me", a.me)
+	user.POST("/referral", a.refer)
+	user.GET("/wallet/entries", a.entries)
+	user.POST("/wallet/recharges", a.startRecharge)
+	user.GET("/wallet/recharges/:id", a.rechargeStatus)
+	if a.pay != nil {
+		v.POST("/pay/notify", a.paymentNotify)
 	}
+	staff := user.Group("/staff", a.staff)
+	staff.POST("/subscribe", a.subscribe)
+	a.registerStation(staff)
+	merchant := v.Group("/merchant", a.merchant)
+	a.registerStation(merchant)
 	return r
 }
 
@@ -93,9 +122,11 @@ func fail(c *gin.Context, err error) {
 	}
 	status := 400
 	switch p {
+	case shop.Forbidden:
+		status = 403
 	case shop.Missing:
 		status = 404
-	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable:
+	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable, shop.CouponUnavailable, shop.PaymentUnavailable:
 		status = 409
 	}
 	reject(c, status, p.Code, p.Message)
@@ -178,7 +209,7 @@ func (a *API) quote(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	result, err := a.shop.Quote(c.Request.Context(), in)
+	result, err := a.shop.CustomerQuote(c.Request.Context(), scope(c).CustomerID, in)
 	if err != nil {
 		fail(c, err)
 		return

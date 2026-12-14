@@ -6,5 +6,7 @@
       <text>¥{{bill.deposit}}</text>
     </view>
     <view class="split total-row"><text>配送费</text><text>免配送费</text></view>
+    <view class="split total-row blue" wx:if="{{bill.discount && bill.discount !== '0'}}"><text>优惠券</text><text>−¥{{bill.discount}}</text></view>
+    <view class="split total-row blue" wx:if="{{bill.walletPaid && bill.walletPaid !== '0'}}"><text>余额抵扣</text><text>−¥{{bill.walletPaid}}</text></view>
   </view>
 </template>

@@ -6,12 +6,11 @@ const { Script } = require('node:vm')
 const root = path.resolve(__dirname, '../..')
 const source = path.join(root, 'miniprogram')
 const output = path.join(root, 'preview')
-const directory =
-  process.env.WX_COMPILERS ||
-  path.join(
-    process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)',
-    'Tencent/微信web开发者工具/code/package.nw/node_modules/wcc-exec'
-  )
+const ide = path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Tencent/微信web开发者工具')
+const directory = process.env.WX_COMPILERS ||
+  ['resources/app.asar.unpacked', 'code/package.nw']
+    .map(base => path.join(ide, base, 'node_modules/wcc-exec'))
+    .find(dir => fs.existsSync(path.join(dir, 'wcc.exe'))) || ide
 const files = fs
   .readdirSync(source, { recursive: true })
   .map((f) => f.replaceAll('\\', '/'))

@@ -1,4 +1,5 @@
-const { categories, products, covers } = require('../../lib/catalog')
+const { categories, products, covers, product } = require('../../lib/catalog')
+const share = require('../../lib/share')
 const { initialShop, shop } = require('../../lib/shop')
 const { currentAddress } = require('../../lib/store')
 const { metrics, go } = require('../../lib/ui')
@@ -12,11 +13,15 @@ Page({
     categories, covers, list: products, category: '全部', slide: 0, solid: false
   },
   ...shop,
-  onLoad() {
+  onLoad(options = {}) {
+    share.remember(options)
+    this.sharedSKU = options.sku || ''
+    if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] })
     const nav = metrics()
     const inset = Math.max(0, Math.round(nav.total + 6 - nav.width * .215))
     this.setData({ nav, inset })
   },
+  onShareTimeline: share.timeline,
   onShow() {
     if (remote.enabled()) return this.loadShop()
     this.renderShop(deliveryDays())
@@ -44,6 +49,12 @@ Page({
       covers: covers.slice(), list: products.filter(p => category === '全部' || p.category === category)
     })
     this.refreshShop()
+    if (this.sharedSKU) {
+      const selected = product(this.sharedSKU)
+      this.sharedSKU = ''
+      if (selected) this.showSheet('product', { selected, quantity: 1 })
+      else wx.showToast({ title: '此商品已下架', icon: 'none' })
+    }
   },
   onPageScroll({ scrollTop }) {
     const { nav, inset } = this.data

@@ -62,8 +62,8 @@
     <view wx:if="{{order.bill.barrels}}" class="split return-summary divider-top"><text>退回空桶</text><text>{{order.bill.returns}} 个</text></view>
     <template is="totals" data="{{bill:order.bill}}" />
     <view class="split divider-top bill-net">
-      <text class="label muted">{{order.status === 'cancelled' ? '订单已取消' : '货到付款'}}</text>
-      <view>合计 <text class="strong amount">¥{{order.bill.total}}</text></view>
+      <text class="label muted">{{order.status === 'cancelled' ? (order.bill.walletPaid && order.bill.walletPaid !== '0' ? '已退回余额' : '订单已取消') : (order.bill.collected ? '已收款' : (order.bill.method || '货到付款'))}}</text>
+      <view>{{order.bill.walletPaid && order.bill.walletPaid !== '0' ? '到付' : '合计'}} <text class="strong amount">¥{{order.bill.cashDue || order.bill.total}}</text></view>
     </view>
   </view>
   <view class="group order-meta">

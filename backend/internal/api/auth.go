@@ -46,7 +46,7 @@ func digest(text string) string {
 }
 
 // Never relay the WeChat session key, URL, or raw provider errors to the client or the logs.
-func (a *API) exchange(ctx context.Context, code string) (string, error) {
+func (a *API) openID(ctx context.Context, code string) (string, error) {
 	if code == "" || len(code) > 256 {
 		return "", invalidCode
 	}
@@ -79,7 +79,7 @@ func (a *API) exchange(ctx context.Context, code string) (string, error) {
 	if result.Code != 0 || result.OpenID == "" {
 		return "", wechatUnavailable
 	}
-	return digest("wx:" + a.cfg.AppID + ":" + result.OpenID), nil
+	return result.OpenID, nil
 }
 
 func (a *API) login(c *gin.Context) {
@@ -88,7 +88,7 @@ func (a *API) login(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	var subject string
+	var subject, recipient string
 	var result loginResult
 	if a.cfg.AuthMode == "dev" {
 		// The development device credential is independent of the SQL customer ID.
@@ -111,8 +111,7 @@ func (a *API) login(c *gin.Context) {
 			fail(c, shop.Invalid)
 			return
 		}
-		var err error
-		subject, err = a.exchange(ctx, in.Code)
+		id, err := a.openID(ctx, in.Code)
 		if err != nil {
 			if errors.Is(err, invalidCode) {
 				reject(c, 401, "invalid_login", "微信登录凭证已过期，请重试")
@@ -121,6 +120,14 @@ func (a *API) login(c *gin.Context) {
 			}
 			return
 		}
+		subject = digest("wx:" + a.cfg.AppID + ":" + id)
+		if a.cfg.PayEnabled || a.cfg.TemplateID != "" {
+			recipient, err = a.sealID(id)
+			if err != nil {
+				fail(c, err)
+				return
+			}
+		}
 	}
 	id, err := a.shop.Identify(ctx, subject)
 	if err != nil {
@@ -128,6 +135,10 @@ func (a *API) login(c *gin.Context) {
 		return
 	}
 	result.Token = secret()
+	if _, err = a.shop.EnsureMember(ctx, id, recipient); err != nil {
+		fail(c, err)
+		return
+	}
 	result.ExpiresIn = int(sessionLifetime / time.Second)
 	err = a.cache.Set(ctx, a.sessionKey(result.Token), id, sessionLifetime).Err()
 	if err != nil {

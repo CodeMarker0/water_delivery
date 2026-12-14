@@ -60,8 +60,13 @@ function applyProducts(rows, policy, base = '') {
       ? base + '/products/' + p.id + '.jpg' : imageFor(p.id), amount: money(p.price)
   }))
   const nextCovers = previewCovers.filter(c => fresh.some(p => p.id === c.id))
-    .map(c => ({ ...c, image: base ? base + '/covers/' + c.id + '.jpg' : c.image,
-      amount: fresh.find(p => p.id === c.id).amount }))
+    .map(c => {
+      const item = fresh.find(p => p.id === c.id)
+      const original = previewProducts.find(p => p.id === c.id)
+      const unchanged = item.name === original.name && item.spec === original.spec
+      return { ...c, title: unchanged ? c.title : item.name, sub: unchanged ? c.sub : item.spec,
+        image: base ? base + '/covers/' + c.id + '.jpg' : c.image, amount: item.amount }
+    })
   products.splice(0, products.length, ...fresh)
   covers.splice(0, covers.length, ...nextCovers)
   for (const key of Object.keys(previewRules)) {
@@ -96,7 +101,7 @@ function step(items, id, delta) {
   return next
 }
 
-function summarize(items, returned = 0) {
+function summarize(items, returned) {
   let count = 0
   let subtotal = 0
   let barrels = 0
@@ -109,7 +114,7 @@ function summarize(items, returned = 0) {
     if (item.returnable) barrels += qty
     lines.push({ ...item, qty, lineAmount: money(qty * item.price) })
   }
-  const returns = Math.max(0, Math.min(barrels, Math.floor(returned) || 0))
+  const returns = returned === undefined ? barrels : Math.max(0, Math.min(barrels, Math.floor(returned) || 0))
   const deposit = (barrels - returns) * rules.depositPerBarrel
   return {
     lines, count, barrels, returns, subtotal: money(subtotal), deposit: money(deposit),

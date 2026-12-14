@@ -47,7 +47,10 @@
           <view class="fill product-focus-name">{{selected.name}}</view>
           <template is="money" data="{{amount:selected.amount}}" />
         </view>
-        <view class="product-spec">{{selected.spec}}<text class="spec-gap">·</text>{{selected.feature}}</view>
+        <view class="split">
+          <view class="product-spec">{{selected.spec}}<text class="spec-gap">·</text>{{selected.feature}}</view>
+          <button class="blue label share-product" open-type="share" hover-class="pressed">分享商品</button>
+        </view>
         <view class="sheet-text product-description">{{selected.description}}</view>
       </scroll-view>
       <view wx:if="{{!catalogOnly}}" class="split quantity-line divider-top">
