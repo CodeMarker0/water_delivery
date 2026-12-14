@@ -10,7 +10,7 @@ const api = require('../../lib/api')
 Page({
   data: {
     ...initialShop(true),
-    categories, covers, list: products, category: '全部', slide: 0, solid: false
+    categories, covers, list: products, hasCovers: true, emptyList: false, category: '全部', slide: 0, solid: false
   },
   ...shop,
   onLoad(options = {}) {
@@ -44,9 +44,11 @@ Page({
     const slot = first.slots[0]
     const estimate = slot.id === 'soon' ? slot.hint + '送达' : '可约' + first.name + ' ' + slot.label.slice(0, 5)
     const category = this.data.category
+    const list = products.filter(p => category === '全部' || p.category === category)
     this.setData({
       address: currentAddress(), estimate, loading: false, ready: true, error: '',
-      covers: covers.slice(), list: products.filter(p => category === '全部' || p.category === category)
+      covers: covers.slice(), hasCovers: covers.length > 0, list, emptyList: list.length === 0,
+      slide: Math.max(0, Math.min(this.data.slide, covers.length - 1))
     })
     this.refreshShop()
     if (this.sharedSKU) {
@@ -68,6 +70,7 @@ Page({
   jumpSlide(event) { this.setData({ slide: Number(event.currentTarget.dataset.index) }) },
   filter(event) {
     const category = event.currentTarget.dataset.name
-    this.setData({ category, list: products.filter(p => category === '全部' || p.category === category) })
+    const list = products.filter(p => category === '全部' || p.category === category)
+    this.setData({ category, list, emptyList: list.length === 0 })
   }
 })

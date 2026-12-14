@@ -14,8 +14,8 @@
     <view class="empty-title">{{error}}</view>
     <button class="secondary" bindtap="retry">重新加载</button>
   </view>
-  <view class="empty muted" wx:elif="{{fetching && !list.length}}">正在加载订单…</view>
-  <view class="empty" wx:elif="{{!list.length && !hasMore}}">
+  <view class="empty muted" wx:elif="{{fetching && emptyList}}">正在加载订单…</view>
+  <view class="empty" wx:elif="{{emptyList && !hasMore}}">
     <view class="empty-title">{{placeholders[filter]}}</view>
     <button class="secondary" hover-class="pressed" bindtap="shop">去订水</button>
   </view>

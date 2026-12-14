@@ -23,7 +23,7 @@
         </view>
         <button disabled="{{busy}}" class="toggle {{item.active ? '' : 'blue'}}" catchtap="toggle" data-id="{{item.id}}" hover-class="squish">{{item.active ? '下架' : '上架'}}</button>
       </view>
-      <view wx:if="{{!rows.length}}" class="empty muted">此分类暂无商品</view>
+      <view wx:if="{{emptyGoods}}" class="empty muted">此分类暂无商品</view>
     </view>
     <view class="label muted tip">点商品可修改价格和规格。新商品先存为下架，确认后再上架。</view>
   </block>

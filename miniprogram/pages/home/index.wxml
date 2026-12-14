@@ -20,7 +20,7 @@
   <button wx:if="{{error}}" class="secondary" bindtap="loadShop">重新加载</button>
 </view>
 <block wx:else>
-<view wx:if="{{covers.length}}" class="showcase" style="height:calc(750rpx + {{inset}}px)">
+<view wx:if="{{hasCovers}}" class="showcase" style="height:calc(750rpx + {{inset}}px)">
   <swiper class="covers" circular="{{true}}" duration="400" current="{{slide}}" bindchange="changeSlide">
     <swiper-item wx:for="{{covers}}" wx:key="id">
       <view class="scene" data-id="{{item.id}}" bindtap="inspect" style="background:{{item.color}};top:{{inset}}px">
@@ -55,7 +55,7 @@
     </button>
   </view>
   <template is="products" data="{{list,cart,limit,catalogOnly}}" />
-  <view wx:if="{{!list.length}}" class="empty muted">该分类暂无商品</view>
+  <view wx:if="{{emptyList}}" class="empty muted">该分类暂无商品</view>
 </view>
 <template is="basket" data="{{bag,hasTab,sheet,selected,quantity,sheetStyle,limit,catalogOnly}}" />
 </block>

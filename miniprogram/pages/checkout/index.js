@@ -50,7 +50,7 @@ Page({
       this.setData({
         days, slot, bill: updated, address: store.currentAddress(), loading: false,
         limit: catalog.limit, depositAmount: catalog.depositAmount,
-        coupons: vouchers(account.coupons), couponId: updated.couponId,
+        coupons: vouchers(account.coupons), couponId: updated.couponId, couponCount: account.coupons.length,
         balance: catalog.money(account.member.principal + account.member.gift)
       })
     } catch (error) {
@@ -121,9 +121,9 @@ Page({
   },
 
   depositInfo() { this.showSheet('deposit') },
-  editNote() { if (!this.data.sending) this.showSheet('note', { draft: this.data.note }) },
-  changeNote(event) { this.setData({ draft: event.detail.value }) },
-  useNote(event) { this.setData({ draft: event.currentTarget.dataset.text }) },
+  editNote() { if (!this.data.sending) this.showSheet('note', { draft: this.data.note, noteCount: this.data.note.length }) },
+  changeNote(event) { this.setData({ draft: event.detail.value, noteCount: event.detail.value.length }) },
+  useNote(event) { this.setData({ draft: event.currentTarget.dataset.text, noteCount: event.currentTarget.dataset.text.length }) },
   saveNote() { this.setData({ note: this.data.draft.trim(), sheet: '' }) },
 
   async submit() {

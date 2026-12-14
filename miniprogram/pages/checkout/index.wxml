@@ -49,9 +49,9 @@
       </view>
       <template is="counter" data="{{id:'returns',value:bill.returns,always:true,min:0,max:bill.barrels,label:'退还空桶数量'}}" />
     </view>
-    <view class="cell divider-top" wx:if="{{coupons.length}}" bindtap="chooseCoupon" hover-class="pressed">
+    <view class="cell divider-top" wx:if="{{couponCount}}" bindtap="chooseCoupon" hover-class="pressed">
       <text class="cell-title">优惠券</text>
-      <text class="cell-value blue">{{couponId ? '已选 1 张' : coupons.length + ' 张，去选择'}}</text>
+      <text class="cell-value blue">{{couponId ? '已选 1 张' : couponCount + ' 张，去选择'}}</text>
       <template is="chevron" />
     </view>
     <view class="cell split divider-top" wx:if="{{balance !== '0'}}">
@@ -126,7 +126,7 @@
     <template is="sheet-head" data="{{title:'订单备注'}}" />
     <view class="note-input">
       <textarea class="note-textarea" cursor-spacing="100" placeholder="填写门禁、放置位置等配送要求" value="{{draft}}" maxlength="80" bindinput="changeNote" />
-      <view class="note-count">{{draft.length}}/80</view>
+      <view class="note-count">{{noteCount}}/80</view>
     </view>
     <view class="note-options row">
       <view wx:for="{{suggestions}}" wx:key="*this" class="note-choice" data-text="{{item}}" bindtap="useNote" hover-class="pressed">{{item}}</view>

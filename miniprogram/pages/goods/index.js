@@ -27,7 +27,8 @@ Page({
   filter(event) { this.setData({ filter: event.currentTarget.dataset.id }); this.render() },
   render() {
     const filter = this.data.filter
-    this.setData({ rows: this.rows.filter(p => filter === 'all' || (filter === 'on') === p.active) })
+    const rows = this.rows.filter(p => filter === 'all' || (filter === 'on') === p.active)
+    this.setData({ rows, emptyGoods: rows.length === 0 })
   },
   fallback(event) {
     const p = this.rows.find(item => item.id === event.currentTarget.dataset.id)

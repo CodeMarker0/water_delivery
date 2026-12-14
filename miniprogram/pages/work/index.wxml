@@ -28,7 +28,7 @@
     <view class="tabs row" style="top:{{nav.total}}px">
       <button class="fill {{filter === item.id ? 'active' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.label}}</button>
     </view>
-    <view wx:if="{{!rows.length}}" class="empty"><view class="empty-title">暂无相关订单</view><view class="label muted">下拉可刷新</view></view>
+    <view wx:if="{{emptyOrders}}" class="empty"><view class="empty-title">暂无相关订单</view><view class="label muted">下拉可刷新</view></view>
     <view class="group job" wx:for="{{rows}}" wx:for-item="order" wx:key="id">
       <view class="split slot"><text class="strong">{{order.slot}}</text><text class="blue strong label">{{order.status}}</text></view>
       <view class="place">{{order.address.area}} {{order.address.room}}</view>

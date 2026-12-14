@@ -5,7 +5,7 @@ const remote = require('../../lib/remote')
 
 Page({
   data: {
-    filter: 'all', list: [],
+    filter: 'all', list: [], emptyList: true,
     options: [
       { key: 'all', name: '全部' }, { key: 'active', name: '进行中' },
       { key: 'done', name: '已完成' }, { key: 'cancelled', name: '已取消' }
@@ -58,7 +58,7 @@ Page({
     const list = orders.filter(order =>
       filter === 'all' || order.status === filter || (filter === 'active' && order.active)
     )
-    this.setData({ list, hasMore: !!store.read().hasMore })
+    this.setData({ list, emptyList: list.length === 0, hasMore: !!store.read().hasMore })
     if (this.visible && orders.length <= 50) watch(this, orders, () => this.refresh())
   },
   choose(event) {

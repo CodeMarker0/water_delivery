@@ -40,7 +40,8 @@ Page({
       this.offer = offer
       const pending = wx.getStorageSync(this.key)
       this.setData({
-        ready: true, error: '', coupons: vouchers(account.coupons),
+        ready: true, error: '', coupons: vouchers(account.coupons), couponCount: account.coupons.length,
+        hasEntries: ledger.entries.length > 0,
         principal: money(member.principal), gift: money(member.gift), balance: money(member.principal + member.gift),
         enabled: account.paymentEnabled && offer.recharge > 0,
         recharge: money(offer.recharge), bonus: money(offer.bonus), pending: !!(pending && pending.id),

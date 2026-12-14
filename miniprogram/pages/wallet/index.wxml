@@ -17,7 +17,7 @@
     <button wx:if="{{pending}}" class="secondary" bindtap="confirmPayment" disabled="{{busy}}">查询上笔充值状态</button>
     <view class="tabs row">
       <view class="fill {{tab === 'balance' ? 'selected' : ''}}" bindtap="choose" data-tab="balance">余额明细</view>
-      <view class="fill {{tab === 'coupons' ? 'selected' : ''}}" bindtap="choose" data-tab="coupons">优惠券 ({{coupons.length}})</view>
+      <view class="fill {{tab === 'coupons' ? 'selected' : ''}}" bindtap="choose" data-tab="coupons">优惠券 ({{couponCount}})</view>
     </view>
     <block wx:if="{{tab === 'balance'}}">
       <view class="group">
@@ -25,7 +25,7 @@
           <view class="fill"><view class="strong">{{item.label}}</view><view class="muted small">{{item.time}} {{item.note}}</view></view>
           <view class="net digit"><view class="strong {{item.positive ? 'blue' : ''}}">{{item.amount}}</view><view class="small muted">余额 ¥{{item.balance}}</view></view>
         </view>
-        <view class="wallet-empty" wx:if="{{!entries.length}}"><view class="strong">还没有余额变动</view><view class="muted label">充值、抵扣和退回会显示在这里</view></view>
+        <view class="wallet-empty" wx:if="{{!hasEntries}}"><view class="strong">还没有余额变动</view><view class="muted label">充值、抵扣和退回会显示在这里</view></view>
       </view>
       <button class="blue" bindtap="loadMore" wx:if="{{more}}">加载更多</button>
     </block>
@@ -35,7 +35,7 @@
         <view class="fill"><view class="strong">{{item.title}}</view><view class="label">{{item.threshold}}</view><view class="muted small">{{item.expiry}} 到期</view></view>
         <button class="use" bindtap="home">去选水</button>
       </view>
-      <view class="group" wx:if="{{!coupons.length}}"><view class="wallet-empty"><view class="strong">暂无可用优惠券</view><view class="muted label">有新券时，结算页会提示你使用</view></view></view>
+      <view class="group" wx:if="{{!couponCount}}"><view class="wallet-empty"><view class="strong">暂无可用优惠券</view><view class="muted label">有新券时，结算页会提示你使用</view></view></view>
     </block>
   </block>
 </view>

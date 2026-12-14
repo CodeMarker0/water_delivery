@@ -20,7 +20,7 @@ Page({
     const list = store.read().addresses.map((a, index) => ({
       ...a, masked: store.mask(a.phone), isDefault: index === 0, active: active && a.id === active.id
     }))
-    this.setData({ list })
+    this.setData({ list, emptyList: list.length === 0 })
   },
   select(event) {
     if (!this.data.pick) return this.edit(event)

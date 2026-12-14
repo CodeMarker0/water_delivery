@@ -10,6 +10,18 @@
 
 [水站使用说明、通知与支付配置](deploy/station.md)　·　[接口与权限](backend/README.md)
 
+## 工作台与钱包预览
+
+以下截图来自微信开发者工具。员工页面使用隔离测试库的示例订单，钱包使用模拟余额与优惠券。截图过程没有真实支付或发券。
+
+| 老板工作台 | 送水工接单 | 指派配送人 | 商品管理 |
+| :---: | :---: | :---: | :---: |
+| ![老板工作台](preview/station/boss-panel.png) | ![送水工工作台](preview/station/courier.png) | ![选择同事配送](preview/station/assign.png) | ![商品上下架](preview/station/goods.png) |
+
+| 默认等量换桶 | 使用优惠券 | 余额抵扣 | 我的钱包 |
+| :---: | :---: | :---: | :---: |
+| ![两桶默认退两桶](preview/station/exchange.png) | ![选择优惠券](preview/station/coupon-select.png) | ![余额结算](preview/station/use-benefits.png) | ![钱包与礼券](preview/station/wallet.png) |
+
 ## 线上联调实测
 
 以下为首版微信开发者工具 iPhone 12/13 模拟器连接 Oracle 服务的截图。使用注册账号完成微信登录，读取订单并验证结算与预约，截图过程没有提交订单。

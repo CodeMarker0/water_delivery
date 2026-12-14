@@ -51,7 +51,7 @@ Page({
       }
       const rows = offset ? this.data.rows.concat(fresh.filter(r => !this.data.rows.some(old => r.id === old.id))) : fresh
       this.setData({
-        ready: true, forbidden: false, error: '', member, owner, team: team.team, rows, more: fresh.length === 25,
+        ready: true, forbidden: false, error: '', member, owner, team: team.team, rows, emptyOrders: rows.length === 0, more: fresh.length === 25,
         summary: totals && { orders: totals.orders, collected: money(totals.collected), outstanding: money(totals.outstanding) },
         templateId: info.templateId, refreshed: stamp(Date.now()).slice(11)
       })
@@ -67,7 +67,7 @@ Page({
   },
   filter(event) {
     if (this.loading || this.data.updating) return
-    this.setData({ filter: event.currentTarget.dataset.id, rows: [], more: false })
+    this.setData({ filter: event.currentTarget.dataset.id, rows: [], more: false, emptyOrders: false })
     this.reload()
   },
   more() { this.reload(true) },

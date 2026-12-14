@@ -15,7 +15,10 @@ Page({
     wx.hideKeyboard()
     this.search(event.currentTarget.dataset.word)
   },
-  search(word) { this.setData({ word, list: matches(word) }) },
+  search(word) {
+    const list = matches(word)
+    this.setData({ word, list, emptyList: list.length === 0 })
+  },
   clear() { this.setData({ word: '', list: [], focused: true }) },
   blur() { this.setData({ focused: false }) }
 })

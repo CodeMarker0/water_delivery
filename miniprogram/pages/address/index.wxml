@@ -1,7 +1,7 @@
 <import src="../../ui/common.wxml" />
 <template is="header" data="{{nav,title}}" />
 <view class="page-body address-page">
-  <view wx:if="{{!list.length}}" class="empty">
+  <view wx:if="{{emptyList}}" class="empty">
     <view class="empty-title">还没有收货地址</view>
     <view class="muted">添加地址后就可以下单了</view>
   </view>

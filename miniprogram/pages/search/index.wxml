@@ -15,7 +15,7 @@
     <view class="suggestion" wx:for="{{suggestions}}" wx:key="*this" bindtap="suggest" data-word="{{item}}" hover-class="pressed">{{item}}</view>
   </view>
 </view>
-<view wx:elif="{{!list.length}}" class="empty">
+<view wx:elif="{{emptyList}}" class="empty">
   <view class="empty-title">没有找到相关商品</view>
   <view class="muted">换个品牌或容量试试</view>
 </view>
