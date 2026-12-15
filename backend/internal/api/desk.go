@@ -12,7 +12,11 @@ import (
 //go:embed desk/*
 var deskFiles embed.FS
 
-func registerDesk(router *gin.Engine) {
+func registerDesk(router *gin.Engine, imageOrigin string) {
+	imgSrc := "img-src 'self' blob:"
+	if imageOrigin != "" {
+		imgSrc += " " + imageOrigin
+	}
 	router.GET("/merchant", func(c *gin.Context) { c.Redirect(http.StatusFound, "/merchant/") })
 	for path, mime := range map[string]string{
 		"index.html": "text/html; charset=utf-8",
@@ -28,7 +32,7 @@ func registerDesk(router *gin.Engine) {
 			route = "/merchant/"
 		}
 		router.GET(route, func(c *gin.Context) {
-			c.Header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+			c.Header("Content-Security-Policy", "default-src 'self'; "+imgSrc+"; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 			c.Header("Referrer-Policy", "no-referrer")
 			c.Data(http.StatusOK, mime, body)
 		})

@@ -65,6 +65,32 @@ test('catalog accepts only immutable same-origin photo keys and falls back to th
   } finally { catalog.resetProducts() }
 })
 
+test('optional product CDN falls back to the correct origin and then to a local asset', () => {
+  const origin = 'https://station.test'
+  const imageKey = '1a'.repeat(32)
+  const imageUrl = 'https://images.test/photos/products/' + imageKey + '.jpg'
+  const item = { ...catalog.product('island'), imageKey, imageUrl }
+  const local = origin + '/api/v1/product-images/' + imageKey + '.jpg'
+  const privateURL = origin + '/api/v1/object-images/' + imageKey + '.jpg'
+  assert.deepEqual(catalog.photoSources(item, '', origin, 'files'), { image: local })
+  assert.deepEqual(catalog.photoSources(item, '', origin, 's3'), { image: imageUrl, originImage: privateURL })
+  for (const url of [imageUrl + '?token=private', imageUrl.replace('https:', 'http:'), imageUrl.replace(imageKey, '0'.repeat(64)), 'https://a:b@images.test/' + imageKey + '.jpg']) {
+    assert.equal(catalog.photoSources({ ...item, imageUrl: url }, '', origin, 's3').image, privateURL)
+  }
+  try {
+    catalog.applyProducts([item], {}, '', origin, 's3-files')
+    for (const cover of [false, true]) {
+      const p = cover ? catalog.covers[0] : catalog.products[0]
+      assert.equal(p.image, imageUrl)
+      assert.equal(catalog.useBundledImage('island', cover), true)
+      assert.equal(p.image, local)
+      assert.equal(catalog.useBundledImage('island', cover), true)
+      assert.match(p.image, /^\/assets\//)
+      assert.equal(catalog.useBundledImage('island', cover), false)
+    }
+  } finally { catalog.resetProducts() }
+})
+
 test('photo requests carry binary bridged buffers, ordered final chunk, and no per-file paths', async () => {
   let payload = vm.runInNewContext('new ArrayBuffer(46451)')
   assert.equal(payload instanceof ArrayBuffer, false)

@@ -23,5 +23,16 @@ auth:
   first_user_admin: true
 storage:
   product_image_dir: /srv/water-delivery/media/products
+  # Optional. Override via the root-owned EnvironmentFile.
+  s3:
+    enabled: false
+    endpoint: ""
+    region: auto
+    bucket: ""
+    prefix: products
+    path_style: true
+    public_base_url: ""
+    access_key_id: "${PRODUCT_S3_ACCESS_KEY_ID}"
+    secret_access_key: "${PRODUCT_S3_SECRET_ACCESS_KEY}"
 log:
   level: info

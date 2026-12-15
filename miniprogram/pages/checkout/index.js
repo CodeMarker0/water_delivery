@@ -98,7 +98,7 @@ Page({
     const { bill } = this.data
     const line = bill.lines.find(item => item.id === id)
     if (!line || !/^https?:/.test(line.image)) return
-    const lines = bill.lines.map(item => item === line ? { ...item, image: catalog.imageFor(id) } : item)
+    const lines = bill.lines.map(item => item === line ? { ...item, image: catalog.fallbackPhoto(item) } : item)
     this.setData({ bill: { ...bill, lines } })
   },
 

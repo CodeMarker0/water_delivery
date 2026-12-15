@@ -31,7 +31,7 @@ Page({
   },
   fallback(event) {
     const p = this.rows.find(item => item.id === event.currentTarget.dataset.id)
-    if (p && /^https?:/.test(p.image)) { p.image = catalog.imageFor(p.id); this.render() }
+    if (p && /^https?:/.test(p.image)) { p.image = catalog.fallbackPhoto(p); this.render() }
   },
   toggle(event) {
     const p = this.rows.find(item => item.id === event.currentTarget.dataset.id)

@@ -122,8 +122,9 @@ function receipt(data) {
     items[line.id] = line.qty
     count += line.qty
     if (line.returnable) barrels += line.qty
+    const p = catalog.product(line.id) || {}
     return {
-      ...line, image: (catalog.product(line.id) || {}).image || catalog.imageFor(line.id),
+      ...line, image: p.originImage || p.image || catalog.imageFor(line.id),
       amount: catalog.money(line.price), lineAmount: catalog.money(line.price * line.qty)
     }
   })

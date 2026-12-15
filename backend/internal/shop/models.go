@@ -59,6 +59,7 @@ type Product struct {
 	Position     int     `json:"position" gorm:"not null"`
 	Active       bool    `json:"active" gorm:"not null"`
 	ImageKey     *string `json:"imageKey,omitempty" gorm:"-"`
+	ImageURL     string  `json:"imageUrl,omitempty" gorm:"-"`
 	Stock        *int64  `json:"stock,omitempty" gorm:"-"`
 	StockVersion uint64  `json:"stockVersion,omitempty" gorm:"-"`
 }

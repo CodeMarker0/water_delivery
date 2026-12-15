@@ -45,7 +45,7 @@ Page({
   filter(event) { this.setData({ filter: event.currentTarget.dataset.id }); this.render() },
   fallback(event) {
     const p = this.products.find(r => r.id === event.currentTarget.dataset.id)
-    if (p && /^https?:/.test(p.image)) { p.image = catalog.imageFor(p.id); this.render() }
+    if (p && /^https?:/.test(p.image)) { p.image = catalog.fallbackPhoto(p); this.render() }
   },
   toggle(e) {
     const enabled = e.detail.value

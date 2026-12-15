@@ -56,10 +56,30 @@ function imageFor(id) {
 
 function productPhoto(p, base, origin, storage) {
   if (origin && /^[a-f0-9]{64}$/.test(p.imageKey || '')) {
-    return origin + '/api/v1/' + (storage === 'database' ? 'catalog-images/' : 'product-images/') + p.imageKey + '.jpg'
+    const directory = storage === 's3' ? 'object-images' : (storage === 'database' ? 'catalog-images' : 'product-images')
+    return origin + '/api/v1/' + directory + '/' + p.imageKey + '.jpg'
   }
   return base && previewProducts.some(row => row.id === p.id)
     ? base + '/products/' + p.id + '.jpg' : imageFor(p.id)
+}
+
+function photoSources(p, base, origin, storage) {
+  const image = productPhoto(p, base, origin, storage)
+  // Only a public HTTPS URL for this exact content hash is eligible.
+  // Never use a signed API endpoint or a query token as a share image.
+  const url = p.imageUrl
+  if ((storage === 's3' || storage === 's3-files') && /^[a-f0-9]{64}$/.test(p.imageKey || '') &&
+    typeof url === 'string' && /^https:\/\/[a-z0-9.-]+(?::\d+)?\/(?:[a-z0-9_~-][a-z0-9_.~-]*\/)*[a-f0-9]{64}\.jpg$/i.test(url) &&
+    url.endsWith('/' + p.imageKey + '.jpg') && url !== image) {
+    return { image: url, originImage: image }
+  }
+  return { image }
+}
+
+function fallbackPhoto(item, cover = false) {
+  if (item.originImage && item.originImage !== item.image) return item.originImage
+  const bundled = cover && previewCovers.find(c => c.id === item.id)
+  return bundled ? bundled.image : imageFor(item.id)
 }
 
 function limitFor(id) {
@@ -76,7 +96,7 @@ function applyProducts(rows, policy, base = '', origin = '', storage = '') {
     if (Number.isInteger(policy[key])) rules[key] = policy[key]
   }
   const fresh = rows.map(p => ({
-    ...p, image: productPhoto(p, base, origin, storage), amount: money(p.price), soldOut: p.stock === 0,
+    ...p, ...photoSources(p, base, origin, storage), amount: money(p.price), soldOut: p.stock === 0,
     stockHint: p.stock > 0 && p.stock <= 5 ? '仅剩 ' + p.stock + ' ' + p.unit : '',
     maxQty: Number.isInteger(p.stock) ? Math.min(p.stock, rules.quantityLimit) : rules.quantityLimit
   }))
@@ -87,7 +107,7 @@ function applyProducts(rows, policy, base = '', origin = '', storage = '') {
       const unchanged = item.name === original.name && item.spec === original.spec
       return { ...c, title: unchanged ? c.title : item.name, sub: unchanged ? c.sub : item.spec,
         image: item.imageKey ? item.image : (base ? base + '/covers/' + c.id + '.jpg' : c.image),
-        custom: !!item.imageKey, soldOut: item.soldOut, amount: item.amount }
+        custom: !!item.imageKey, originImage: item.originImage || '', soldOut: item.soldOut, amount: item.amount }
     })
   products.splice(0, products.length, ...fresh)
   covers.splice(0, covers.length, ...nextCovers)
@@ -96,9 +116,8 @@ function applyProducts(rows, policy, base = '', origin = '', storage = '') {
 function useBundledImage(id, cover) {
   const current = cover ? covers.find(c => c.id === id) : product(id)
   if (!current || !/^https?:/.test(current.image)) return false
-  const bundled = cover && previewCovers.find(c => c.id === id)
-  current.image = bundled ? bundled.image : imageFor(id)
-  if (cover) current.custom = false
+  current.image = fallbackPhoto(current, cover)
+  if (cover && current.image !== current.originImage) current.custom = false
   return true
 }
 
@@ -162,7 +181,7 @@ function matches(word) {
 }
 
 module.exports = {
-  productPhoto, limitFor, stockMessage,
+  productPhoto, photoSources, fallbackPhoto, limitFor, stockMessage,
   categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts, useBundledImage,
   get limit() { return rules.quantityLimit },
   get depositAmount() { return money(rules.depositPerBarrel) }

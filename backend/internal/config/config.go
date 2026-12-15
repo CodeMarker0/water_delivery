@@ -23,6 +23,7 @@ type Config struct {
 	AuthMode        string
 	FirstUserAdmin  bool
 	ProductImageDir string
+	ProductS3       S3
 	AppID           string
 	AppSecret       string
 	TemplateID      string
@@ -59,6 +60,7 @@ func (r *reader) resolve() (Config, error) {
 		AuthMode:        r.value("auth.mode", "wechat"),
 		FirstUserAdmin:  r.boolean("auth.first_user_admin"),
 		ProductImageDir: strings.TrimSpace(r.value("storage.product_image_dir", "")),
+		ProductS3:       r.productS3(),
 		AppID:           r.value("wechat.app_id", ""),
 		AppSecret:       r.value("wechat.app_secret", ""),
 		TemplateID:      r.value("wechat.order_template", ""),
@@ -79,6 +81,9 @@ func (r *reader) resolve() (Config, error) {
 	level := r.value("log.level", "info")
 	if r.err != nil {
 		return Config{}, r.err
+	}
+	if err := c.ProductS3.Validate(); err != nil {
+		return Config{}, err
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(level)); err != nil {
 		return c, errors.New("invalid LOG_LEVEL")

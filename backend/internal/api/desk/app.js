@@ -107,7 +107,16 @@ function renderReport(r) {
 }
 function imageURL(key) {
   if(!/^[0-9a-f]{64}$/.test(key||''))return ''
-  return '/api/v1/'+(imageStorage==='database'?'catalog-images':'product-images')+'/'+key+'.jpg'
+  const path=imageStorage==='s3'?'object-images':(imageStorage==='database'?'catalog-images':'product-images')
+  return '/api/v1/'+path+'/'+key+'.jpg'
+}
+function publicPhoto(p) {
+  if (!['s3','s3-files'].includes(imageStorage) || !imageURL(p.imageKey) || !p.imageUrl) return ''
+  try {
+    const url=new URL(p.imageUrl)
+    return url.protocol==='https:' && !url.search && !url.hash && !url.username && !url.password &&
+      url.pathname.endsWith('/'+p.imageKey+'.jpg') ? url.href : ''
+  } catch { return '' }
 }
 async function uploadPhoto(file) {
   if(file.size>5*1024*1024)throw Error('图片不能超过 5 MB')
@@ -241,16 +250,22 @@ function renderProducts(data) {
   const active = products.filter(p=>p.active).length
   $('#inventory').textContent = '上架 ' + active + ' 款　下架 ' + (products.length-active) + ' 款　库存管理' + (tracking ? '已开启' : '已暂停')
   $('#catalog').innerHTML = table(['商品','类别','单价','桶型','排序','库存','状态','操作'], products.map((p,i)=>{
-    const src = imageURL(p.imageKey) || (/^[a-f0-9]{32}$/.test(data.assetVersion) && /^[a-z0-9-]+$/.test(p.id) ? '/assets/' + data.assetVersion + '/products/' + p.id + '.jpg' : '')
-    const photo = `<div class="photo"><svg><use href="#drop"/></svg>${src ? '<img src="' + src + '" alt="">' : ''}</div>`
+    const external = publicPhoto(p)
+    const src = external || imageURL(p.imageKey) || (/^[a-f0-9]{32}$/.test(data.assetVersion) && /^[a-z0-9-]+$/.test(p.id) ? '/assets/' + data.assetVersion + '/products/' + p.id + '.jpg' : '')
+    const photo = `<div class="photo"><svg><use href="#drop"/></svg>${src ? '<img src="' + esc(src) + '" data-fallback="' + (external ? imageURL(p.imageKey) : '') + '" alt="">' : ''}</div>`
     return [`<div class="product">${photo}<div><b>${esc(p.name)}</b><small>${esc(p.spec)} · ${esc(p.id)}</small></div></div>`,esc(p.category),currency(p.price),p.returnable?'循环桶':'免押金',p.position,
       `<button class="link ${p.stock <= 5?'red':''}" data-stock="${i}">${Number.isInteger(p.stock) ? p.stock+' '+esc(p.unit) : '不限量'} ›</button>`,
       `<span class="pill ${p.active?'done':''}">${!p.active ? '已下架' : (tracking && p.stock===0 ? '售罄' : '在售')}</span>`,
       `<button class="link" data-product="${i}">编辑</button>　<button class="link" data-switch="${i}">${p.active?'下架':'上架'}</button>`]
   }), '还没有商品')
   $$('#catalog img').forEach(img => {
-    img.addEventListener('error', () => img.remove())
-    if (img.complete && !img.naturalWidth) img.remove()
+    const retry = () => {
+      if (!img.dataset.fallback) return img.remove()
+      img.src=img.dataset.fallback
+      delete img.dataset.fallback
+    }
+    img.addEventListener('error', retry)
+    if (img.complete && !img.naturalWidth) retry()
   })
 }
 function renderMembers(data) {

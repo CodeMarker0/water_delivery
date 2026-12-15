@@ -23,21 +23,23 @@ import (
 
 func main() {
 	var opts config.Options
+	var imageSync string
 	flag.StringVar(&opts.File, "c", "", "YAML configuration file (optional)")
 	flag.StringVar(&opts.Addr, "addr", "", "override HTTP listen address, e.g. 127.0.0.1:8090")
 	flag.StringVar(&opts.LogLevel, "log-level", "", "override log level (debug, info, warn, error)")
+	flag.StringVar(&imageSync, "sync-product-images", "", "copy or check referenced product images (push, pull, verify), then exit")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(opts); err != nil {
+	if err := run(opts, imageSync); err != nil {
 		slog.Error("water delivery API stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(opts config.Options) error {
+func run(opts config.Options, imageSync string) error {
 	cfg, err := config.Load(opts)
 	if err != nil {
 		return err
@@ -67,6 +69,12 @@ func run(opts config.Options) error {
 	defer pool.Close()
 	pool.SetMaxOpenConns(cfg.MaxOpenConns)
 	pool.SetMaxIdleConns(cfg.MaxIdleConns)
+	if imageSync != "" {
+		stop()
+		count, err := api.SyncProductImages(ctx, cfg, db, imageSync)
+		slog.Info("product image sync", "operation", imageSync, "completed", count)
+		return err
+	}
 	cache := redis.NewClient(&redis.Options{
 		Addr: cfg.RedisAddr, Password: cfg.RedisPassword, DB: cfg.RedisDB,
 		DialTimeout: 3 * time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second,

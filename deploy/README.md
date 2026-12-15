@@ -25,6 +25,52 @@
 
 没有可写目录时，可将 `storage.product_image_dir` 留空。服务以数据库保存已处理的图片，客户端通过 20 KB 分片上传。未完成的片段按登录会话隔离，10 分钟后从 Redis 过期。之后启用目录，服务启动时会把仍有关联的图片同步到磁盘并保留旧的数据库图片地址。备份时应包含数据库和媒体目录。回退程序前需确认旧版本仍能执行库存扣减和返还。
 
+### 可选的 S3 兼容对象存储
+
+默认关闭。使用现有 Oracle 部署时可以继续保留磁盘副本和 Nginx 静态路径，开启后每张新图会先写入对象存储。原始相机文件不会上传到桶，服务只保存处理后的 JPEG。对象键由前缀和图片内容摘要组成。请备份业务数据库中的图片引用和对象索引。
+
+| 配置 | 新图片的保存与访问 |
+| --- | --- |
+| 关闭 S3，保留图片目录 | 写入本机目录，Nginx 提供原有地址 |
+| 关闭 S3，图片目录为空 | 数据库存图，通过 `/api/v1/catalog-images/` 读取 |
+| 开启 S3，保留图片目录 | 写入桶并保留磁盘副本。默认走 `/api/v1/product-images/`，Nginx 可直接响应 |
+| 开启 S3，图片目录为空 | 只把图片内容写入桶，客户端通过同域 `/api/v1/object-images/` 读取。服务器签名下载并核对摘要 |
+
+接入前先创建专用桶，给服务账号授予目标前缀内的读写权限。程序不会创建桶、列举全桶、删除对象或改变公开访问策略。请把以下配置写在服务端，密钥由未纳入 Git 的环境文件提供。Oracle 可以使用 systemd 加载的 `/etc/water-delivery/server.env`。以下是 [Cloudflare R2 的 S3 接口](https://developers.cloudflare.com/r2/api/s3/api/)示例，请替换账号、桶和密钥。
+
+```dotenv
+PRODUCT_S3_ENABLED=true
+PRODUCT_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+PRODUCT_S3_REGION=auto
+PRODUCT_S3_BUCKET=water-images
+PRODUCT_S3_PREFIX=products
+PRODUCT_S3_PATH_STYLE=true
+PRODUCT_S3_ACCESS_KEY_ID=<access-key-id>
+PRODUCT_S3_SECRET_ACCESS_KEY=<secret-access-key>
+PRODUCT_S3_PUBLIC_BASE_URL=
+```
+
+服务重启后生效。YAML 也可在 `storage.s3` 下设置对应的小写配置项，参见 [配置示例](../backend/config.prod.yaml)。`endpoint` 填服务的 HTTPS 地址，不要带桶名、路径或签名参数。本机模拟器可使用回环 HTTP。其他 S3 服务需按提供商设置区域和寻址方式。默认按路径寻址，虚拟主机寻址可设 `path_style: false`。
+
+默认使用私有桶。若已给公开商品图配置[独立的 HTTPS 图片域名](https://developers.cloudflare.com/r2/buckets/public-buckets/)，可将 `PRODUCT_S3_PUBLIC_BASE_URL` 设为桶根地址，例如 `https://images.example.com`。服务会自动追加前缀和文件名。请在小程序正式环境核对图片域名后再启用。已上传的图片可以直连该域名，加载失败会回到水站原地址。不要填入私有服务端点、带令牌的 URL 或重复的商品图前缀。
+
+#### 迁移与回退
+
+开启 S3 不会批量发送历史图片。需要迁移时，在具有上述配置和目录权限的服务环境内执行下列命令。命令与常规服务使用相同的 `-c` 和环境变量，执行完即退出。仅处理商品当前引用的上传图片，包括已下架商品。随版本发布的内置图片照常由静态目录提供。
+
+```sh
+./water -c /etc/water-delivery/config.yaml -sync-product-images push
+./water -c /etc/water-delivery/config.yaml -sync-product-images verify
+```
+
+建议在原图仍可读取时执行 `push`，随后运行 `verify` 检查远端内容。切换桶、端点或前缀前，先从原配置执行 `pull`。它会将图片恢复到配置的图片目录，目录为空时恢复到数据库。确认成功后再更换目标执行 `push`，或关闭 S3。中途失败可重新运行，过程不会删除原图片。更换密钥或 CDN 域名无需重新上传。
+
+```sh
+./water -c /etc/water-delivery/config.yaml -sync-product-images pull
+```
+
+如果使用只读系统服务，操作时仍应以服务用户身份读取配置和访问图片目录。原有服务的环境文件可能只对 root 可见，请通过受信任的服务管理器注入环境变量，避免把密钥写进命令行和日志。
+
 ## 发布
 
 推送到 `master` 或创建拉取请求会触发 [CI](../.github/workflows/ci.yml)。测试使用临时 PostgreSQL 16、MySQL 8.4、Redis 7，包含竞态检测、页面逻辑、ARM64 编译和发布回退测试。PR 流程不使用生产凭据。

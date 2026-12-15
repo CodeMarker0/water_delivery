@@ -15,7 +15,7 @@ function staffProducts(data) {
   const origin = api.origin()
   const base = /^[a-f0-9]{32}$/.test(data.assetVersion) ? origin + '/assets/' + data.assetVersion : ''
   return data.products.map(p => ({
-    ...p, image: catalog.productPhoto(p, base, origin, data.imageStorage), amount: catalog.money(p.price),
+    ...p, ...catalog.photoSources(p, base, origin, data.imageStorage), amount: catalog.money(p.price),
     tracked: Number.isInteger(p.stock), stockVersion: p.stockVersion || 0,
     soldOut: p.stock === 0, low: p.stock > 0 && p.stock <= 5
   }))

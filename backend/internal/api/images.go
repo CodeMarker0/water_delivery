@@ -128,7 +128,7 @@ func (a *API) uploadImage(c *gin.Context) {
 		reject(c, 400, "invalid_image", "图片损坏、格式不支持或尺寸过大，请重新选择")
 		return
 	}
-	key, err := a.storeImage(body)
+	key, err := a.savePhoto(c.Request.Context(), body)
 	if err != nil {
 		reject(c, 503, "upload_unavailable", "图片暂时无法保存，请稍后再试")
 		return
@@ -141,8 +141,18 @@ func (a *API) uploadImage(c *gin.Context) {
 func (a *API) productImage(c *gin.Context) {
 	name := c.Param("file")
 	key := strings.TrimSuffix(name, ".jpg")
-	if a.cfg.ProductImageDir == "" || key == name || !a.imageExists(key) {
+	if key == name || !imageKeyPattern.MatchString(key) {
 		c.Status(404)
+		return
+	}
+	if a.cfg.ProductImageDir == "" || !a.imageExists(key) {
+		if a.bucket != nil {
+			a.serveObject(c, key)
+		} else if c.FullPath() == "/api/v1/object-images/:file" {
+			a.catalogImage(c)
+		} else {
+			c.Status(404)
+		}
 		return
 	}
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
@@ -151,6 +161,12 @@ func (a *API) productImage(c *gin.Context) {
 }
 
 func (a *API) imageStorage() string {
+	if a.bucket != nil {
+		if a.cfg.ProductImageDir != "" {
+			return "s3-files"
+		}
+		return "s3"
+	}
 	if a.cfg.ProductImageDir == "" {
 		return "database"
 	}

@@ -127,6 +127,8 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 默认 `auth.first_user_admin: true`（环境变量 `FIRST_USER_ADMIN`）。注册事务锁定站点设置，仅允许空库第一位用户自动成为老板。已安装的水站不重分配角色。配置 `storage.product_image_dir` 或 `PRODUCT_IMAGE_DIR` 可把商品图片存到独立目录，留空则使用数据库，详见[部署说明](../deploy/README.md#商品图存储)。
 
+商品图还支持[可选的 S3 兼容存储](../deploy/README.md#可选的-s3-兼容对象存储)。`storage.s3.enabled` 默认为 `false`。开启后，`imageStorage` 为 `s3-files`（保留 Nginx 目录）或 `s3`（仅对象存储）。客户端始终通过水站的上传接口发送图片，不接收存储凭据。仅在配置公开图片域名且该图已写入当前桶时，商品响应才会增加 `imageUrl`。上传失败返回错误并保留原商品。历史图片通过 `-sync-product-images push|verify|pull` 显式迁移。
+
 库存管理默认关闭。创建商品时可附带整数 `stock` 作为初始数量。商品编辑接口不覆盖现有库存。后续盘点使用专门的库存接口，版本号取管理商品列表中的 `stockVersion`，省略时按 0 处理。公开商品只有在启用库存管理且该商品受限时才返回 `stock`，数量不足时服务拒绝报价和下单。订单重试、库存扣减、钱包和优惠券更新在同一事务中处理。
 
 报价和下单省略 `returns` 时默认退回全部循环桶，明确填写 0 为不交空桶。使用优惠券传入 `couponId`，抵扣余额传入 `useWallet=true` 并在提交时给出 `expectedWallet`。金额均为分。`expectedTotal` 为扣除优惠券后的订单金额，`extra.cashDue` 为再扣余额后的到付金额。

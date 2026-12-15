@@ -143,6 +143,7 @@ func (a *API) products(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	a.attachPhotoURLs(c.Request.Context(), rows)
 	c.JSON(200, gin.H{"products": rows, "assetVersion": AssetVersion, "inventoryEnabled": enabled, "imageStorage": a.imageStorage()})
 }
 
@@ -156,9 +157,17 @@ func (a *API) saveProduct(c *gin.Context) {
 		fail(c, shop.Invalid)
 		return
 	}
-	if in.ImageKey != nil && *in.ImageKey != "" && !a.imageExists(*in.ImageKey) {
-		fail(c, shop.Invalid)
-		return
+	in.ImageURL = ""
+	if in.ImageKey != nil && *in.ImageKey != "" {
+		present, err := a.havePhoto(c.Request.Context(), *in.ImageKey)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		if !present {
+			fail(c, shop.Invalid)
+			return
+		}
 	}
 	p, err := a.shop.SaveProduct(c.Request.Context(), scope(c), in, id == "", nil)
 	if err != nil {

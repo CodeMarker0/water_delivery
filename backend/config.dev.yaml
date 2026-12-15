@@ -32,6 +32,16 @@ auth:
 
 storage:
   product_image_dir: data/product-images
+  s3:
+    enabled: false
+    endpoint: ""
+    region: auto
+    bucket: ""
+    prefix: products
+    path_style: true
+    public_base_url: ""
+    access_key_id: "${PRODUCT_S3_ACCESS_KEY_ID}"
+    secret_access_key: "${PRODUCT_S3_SECRET_ACCESS_KEY}"
 
 log:
   level: info

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/CodeMarker0/water_delivery/backend/internal/config"
+	"github.com/CodeMarker0/water_delivery/backend/internal/imagebucket"
 	"github.com/CodeMarker0/water_delivery/backend/internal/shop"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -26,10 +27,15 @@ type API struct {
 	cache  *redis.Client
 	client *http.Client
 	pay    *paymentGateway
+	bucket *imagebucket.Client
 }
 
 func New(cfg config.Config, service *shop.Service, cache *redis.Client) *gin.Engine {
-	return (&API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}).routes()
+	a := &API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}
+	if err := a.initImageBucket(context.Background()); err != nil {
+		panic(err)
+	}
+	return a.routes()
 }
 
 func wechatClient() *http.Client {
@@ -38,6 +44,9 @@ func wechatClient() *http.Client {
 
 func Runtime(ctx context.Context, cfg config.Config, service *shop.Service, cache *redis.Client) (*gin.Engine, error) {
 	a := &API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}
+	if err := a.initImageBucket(ctx); err != nil {
+		return nil, err
+	}
 	if err := a.syncProductImages(ctx); err != nil {
 		return nil, errors.New("product image storage unavailable, check PRODUCT_IMAGE_DIR")
 	}
@@ -71,10 +80,12 @@ func (a *API) routes() *gin.Engine {
 	})
 	r.NoRoute(func(c *gin.Context) { fail(c, shop.Missing) })
 	r.GET("/healthz", a.health)
-	registerDesk(r)
+	registerDesk(r, a.bucket.PublicOrigin())
 	v := r.Group("/api/v1")
 	v.GET("/catalog", a.catalog)
 	v.GET("/product-images/:file", a.productImage)
+	// Pure bucket deployments must not hit the static Nginx /product-images/ location.
+	v.GET("/object-images/:file", a.productImage)
 	v.GET("/catalog-images/:file", a.catalogImage)
 	customers := v.Group("")
 	if cfg.AuthMode == "catalog" {
@@ -169,6 +180,7 @@ func (a *API) catalog(c *gin.Context) {
 		return
 	}
 	now := a.shop.Now()
+	a.attachPhotoURLs(c.Request.Context(), products)
 	c.JSON(200, gin.H{
 		"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli(),
 		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion, "imageStorage": a.imageStorage(),
