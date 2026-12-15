@@ -38,6 +38,9 @@ func wechatClient() *http.Client {
 
 func Runtime(ctx context.Context, cfg config.Config, service *shop.Service, cache *redis.Client) (*gin.Engine, error) {
 	a := &API{cfg: cfg, shop: service, cache: cache, client: wechatClient()}
+	if err := a.syncProductImages(ctx); err != nil {
+		return nil, errors.New("product image storage unavailable, check PRODUCT_IMAGE_DIR")
+	}
 	if cfg.PayEnabled {
 		gateway, err := newGateway(ctx, cfg)
 		if err != nil {
@@ -71,6 +74,8 @@ func (a *API) routes() *gin.Engine {
 	registerDesk(r)
 	v := r.Group("/api/v1")
 	v.GET("/catalog", a.catalog)
+	v.GET("/product-images/:file", a.productImage)
+	v.GET("/catalog-images/:file", a.catalogImage)
 	customers := v.Group("")
 	if cfg.AuthMode == "catalog" {
 		customers.Use(func(c *gin.Context) {
@@ -122,11 +127,11 @@ func fail(c *gin.Context, err error) {
 	}
 	status := 400
 	switch p {
-	case shop.Forbidden:
+	case shop.Forbidden, shop.OrderBlocked:
 		status = 403
 	case shop.Missing:
 		status = 404
-	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable, shop.CouponUnavailable, shop.PaymentUnavailable:
+	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable, shop.CouponUnavailable, shop.PaymentUnavailable, shop.StockChanged, shop.StockShortage:
 		status = 409
 	}
 	reject(c, status, p.Code, p.Message)
@@ -166,7 +171,7 @@ func (a *API) catalog(c *gin.Context) {
 	now := a.shop.Now()
 	c.JSON(200, gin.H{
 		"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli(),
-		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion,
+		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion, "imageStorage": a.imageStorage(),
 	})
 }
 

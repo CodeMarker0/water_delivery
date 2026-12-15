@@ -20,6 +20,8 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
+ReadWritePaths=/srv/water-delivery/media/products
+Environment=PRODUCT_IMAGE_DIR=/srv/water-delivery/media/products
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 ProtectKernelModules=yes

@@ -129,16 +129,12 @@ func (a *API) login(c *gin.Context) {
 			}
 		}
 	}
-	id, err := a.shop.Identify(ctx, subject)
+	id, err := a.shop.SignIn(ctx, subject, recipient, a.cfg.FirstUserAdmin)
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	result.Token = secret()
-	if _, err = a.shop.EnsureMember(ctx, id, recipient); err != nil {
-		fail(c, err)
-		return
-	}
 	result.ExpiresIn = int(sessionLifetime / time.Second)
 	err = a.cache.Set(ctx, a.sessionKey(result.Token), id, sessionLifetime).Err()
 	if err != nil {

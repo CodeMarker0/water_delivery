@@ -26,8 +26,12 @@ redis:
   db: 0
 
 auth:
+  first_user_admin: true
   mode: dev
   merchant_token: "${MERCHANT_TOKEN}"
+
+storage:
+  product_image_dir: data/product-images
 
 log:
   level: info

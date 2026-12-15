@@ -52,7 +52,7 @@ nav svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-lineca
 header { margin-bottom:32px }
 #date { color:#737d88; font-size:14px; margin-bottom:7px }
 .tools { gap:18px }
-.tools button { background:white; box-shadow:0 1px 3px #4355741a }
+.tools button:not(.primary) { background:white; box-shadow:0 1px 3px #4355741a }
 .toolbar { margin-bottom:22px; flex-wrap:wrap }
 .subhead { margin:36px 0 17px }
 .segments { display:flex; align-items:center; gap:3px; background:#e8eaef; border-radius:12px; padding:4px; overflow-x:auto; max-width:100% }
@@ -164,4 +164,16 @@ dialog h2 { margin:0!important }
  .filters label { flex:1 1 130px; min-width:0 }
  .filters .grow { flex-basis:100% }
 }
+#report-detail { margin-top:32px }
+#report-detail h3 { margin:0 0 12px; font-size:17px }
+#report-detail section { min-width:0 }
+.daily { margin-top:26px; color:var(--blue); cursor:pointer }
+.daily .panel { margin-top:14px; color:var(--ink); max-height:380px }
+.photo-preview { max-width:100%; max-height:150px; object-fit:contain; background:#f7f8fa; border-radius:12px }
+.remove-photo { display:flex; align-items:center; gap:10px }
+.remove-photo input { width:auto }
+#history { max-height:230px; margin-top:12px }
+#history th,#history td { padding:10px; font-size:13px }
+#directory td:last-child { white-space:nowrap }
+#directory small { max-width:270px; overflow-wrap:anywhere; white-space:normal }
 @media(prefers-reduced-motion:reduce){button{transition:none}}

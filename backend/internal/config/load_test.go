@@ -61,10 +61,18 @@ log:
 	if _, exists := os.LookupEnv("HTTP_PORT"); exists {
 		t.Fatal("dotenv leaked into process environment")
 	}
+	if !c.FirstUserAdmin || c.ProductImageDir != "" {
+		t.Fatal("wrong defaults for first owner or storage")
+	}
+	t.Setenv("FIRST_USER_ADMIN", "false")
+	t.Setenv("PRODUCT_IMAGE_DIR", "/var/lib/water/images")
 	t.Setenv("HTTP_PORT", "9003")
 	t.Setenv("LOG_LEVEL", "error")
 	t.Setenv("REDIS_PASSWORD", "")
 	c, err = Load(Options{File: path})
+	if c.FirstUserAdmin || c.ProductImageDir != "/var/lib/water/images" {
+		t.Fatal("station settings override failed")
+	}
 	if err != nil || c.HTTPAddr != "127.0.0.1:9003" || c.LogLevel != slog.LevelError || c.RedisPassword != "" {
 		t.Fatalf("process override failed: %v", err)
 	}

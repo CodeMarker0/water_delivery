@@ -26,15 +26,16 @@ function origin() {
   return current === 'production' ? productionOrigin : (current === 'local' ? localOrigin : '')
 }
 
-function send(host, path, method, data, headers) {
+function send(host, path, method, data, headers, binary = false) {
   return new Promise((resolve, reject) => {
     wx.request({
       url: host + '/api/v1' + path, method, data,
-      header: { 'content-type': 'application/json', 'X-Wallet-View': 'total', ...headers }, timeout: 10000,
+      header: { 'content-type': binary ? 'application/octet-stream' : 'application/json', 'X-Wallet-View': 'total', ...headers },
+      timeout: binary ? 30000 : 10000,
       success(res) {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
         const payload = res.data || {}
-        const error = new Error(payload.message || '服务暂时不可用')
+        const error = new Error(payload.message || (res.statusCode === 413 ? '图片太大，请压缩后再试' : '服务暂时不可用'))
         error.status = res.statusCode
         error.code = payload.code
         reject(error)
@@ -65,16 +66,16 @@ async function authenticate(host) {
 
 // Share one login among concurrent requests, and try an expired session only once.
 async function request(path, options = {}) {
-  const { method = 'GET', data, key, host = origin(), publicAccess = false } = options
+  const { method = 'GET', data, key, host = origin(), publicAccess = false, binary = false } = options
   if (!host) throw new Error('未启用送水服务')
   const headers = key ? { 'Idempotency-Key': key } : {}
-  if (publicAccess) return send(host, path, method, data, headers)
+  if (publicAccess) return send(host, path, method, data, headers, binary)
   for (let retry = 0; retry < 2; retry++) {
     if (!sessions[host]) sessions[host] = authenticate(host)
     const session = sessions[host]
     try {
       const token = await session
-      return await send(host, path, method, data, { ...headers, Authorization: 'Bearer ' + token })
+      return await send(host, path, method, data, { ...headers, Authorization: 'Bearer ' + token }, binary)
     } catch (error) {
       if ((error.status === 401 || !error.status || error.status >= 500) && sessions[host] === session) delete sessions[host]
       if (error.status !== 401 || retry) throw error

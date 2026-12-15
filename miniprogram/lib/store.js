@@ -1,4 +1,5 @@
-const { summarize, step, limit } = require('./catalog')
+const catalog = require('./catalog')
+const { summarize, step } = catalog
 const { stamp, deliveryLabel } = require('./time')
 const { acceptDelay } = require('./rules')
 const api = require('./api')
@@ -95,8 +96,9 @@ function removeAddress(id) {
 
 function updateCart(id, delta) {
   const cart = read().cart
-  if ((cart[id] || 0) + delta > limit) {
-    wx.showToast({ title: '每种商品最多 ' + limit + ' 件', icon: 'none' })
+  const limit = catalog.limitFor(id)
+  if (delta > 0 && (cart[id] || 0) + delta > limit) {
+    wx.showToast({ title: limit < catalog.limit ? catalog.stockMessage(catalog.product(id)) : '每种商品最多 ' + limit + ' 件', icon: 'none' })
     return false
   }
   return save({ cart: step(cart, id, delta) })

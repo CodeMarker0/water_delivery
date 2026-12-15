@@ -1,0 +1,18 @@
+@import "../../ui/management.wxss";
+.counters { padding: 24rpx 0; text-align: center; }
+.value { font-size: 44rpx; font-weight: 650; margin-top: 4rpx; }
+.counters .fill + .fill { border-left: 1rpx solid var(--line); }
+.stock-thumb { width: 92rpx; height: 92rpx; margin-right: 22rpx; }
+.sku { height: 139rpx; }
+.sku .strong { font-size: 29rpx; }
+.sku .caption { margin-top: 6rpx; font-size: 23rpx; }
+.quantity { margin-left: 12rpx; font-size: 27rpx; font-weight: 550; }
+.stock-name { padding: 8rpx 0 28rpx; }
+.stock-name .muted { margin-left: 18rpx; }
+.qty-input { height: 102rpx; padding: 0 25rpx; background: #f4f5f8; border-radius: 23rpx; }
+.qty-input .muted { margin-left: 12rpx; }
+.segment button[disabled] { color: #9ca0aa; }
+.history { height: 26vh; }
+.history .cell { padding: 16rpx 0; font-size: 28rpx; }
+.amount { text-align: right; }
+.history button { margin: 18rpx auto; }

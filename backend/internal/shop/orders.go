@@ -64,6 +64,9 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 		if err != nil {
 			return err
 		}
+		if err = mayOrder(tx, owner); err != nil {
+			return err
+		}
 		q, err := makeQuote(tx.Clauses(clause.Locking{Strength: "UPDATE"}), in.Purchase, now)
 		if err != nil {
 			return err
@@ -82,6 +85,9 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 			Amounts: q.Amounts, Lines: q.Lines, CreatedAt: now.UnixMilli(),
 		}
 		if err = tx.Create(&order).Error; err != nil {
+			return err
+		}
+		if err = reserveStock(tx, order, now.UnixMilli()); err != nil {
 			return err
 		}
 		if err = applyOrder(tx, order, &m, x, now.UnixMilli()); err != nil {

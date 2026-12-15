@@ -24,6 +24,58 @@ func (s *Service) Identify(ctx context.Context, subject string) (uint64, error) 
 	return c.ID, err
 }
 
+// Register the first customer and assign the optional owner role in the same
+// transaction. A pre-existing customer, a disabled option, or an earlier claim
+// permanently closes the one-time bootstrap path.
+func (s *Service) SignIn(ctx context.Context, subject, recipient string, firstAdmin bool) (uint64, error) {
+	var settings StationSettings
+	db := s.DB.WithContext(ctx)
+	if err := db.First(&settings, 1).Error; err != nil {
+		return 0, err
+	}
+	if settings.FirstRegistrationDone {
+		id, err := s.Identify(ctx, subject)
+		if err != nil {
+			return 0, err
+		}
+		_, err = s.EnsureMember(ctx, id, recipient)
+		return id, err
+	}
+	var id uint64
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var state StationSettings
+		if err := locked(tx).First(&state, 1).Error; err != nil {
+			return err
+		}
+		var existing int64
+		if err := tx.Model(&Customer{}).Count(&existing).Error; err != nil {
+			return err
+		}
+		session := *s
+		session.DB = tx
+		var err error
+		id, err = session.Identify(ctx, subject)
+		if err != nil {
+			return err
+		}
+		m, err := session.EnsureMember(ctx, id, recipient)
+		if err != nil || state.FirstRegistrationDone {
+			return err
+		}
+		if err = tx.Model(&state).Update("first_registration_done", true).Error; err != nil {
+			return err
+		}
+		if existing != 0 || !firstAdmin {
+			return nil
+		}
+		if err = tx.Model(&m).Updates(map[string]any{"role": RoleOwner, "name": "管理员"}).Error; err != nil {
+			return err
+		}
+		return entry(tx, Scope{}, Entry{Category: "team", Kind: "role", Member: m.Code, Note: "首位用户自动授权为老板", CreatedAt: s.Now().UnixMilli()})
+	})
+	return id, err
+}
+
 func notFound(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Missing

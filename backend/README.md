@@ -111,13 +111,23 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | POST | `/merchant/orders/:id/complete`、`/merchant/orders/:id/cancel` | 确认送达、取消未完成订单 |
 | POST | `/merchant/orders/:id/assign`、`/merchant/orders/:id/collect` | 按员工编号指派，或确认一笔已送达订单的到付收款 |
 | GET / PUT | `/merchant/team` | 读取员工或按 `code`、`name`、`role` 调整授权 |
+| GET / PUT | `/merchant/members`、`/merchant/members/:code` | 分页查会员、查看详情、按 `expectedRole` 修改角色、备注和下单权限 |
+| GET | `/merchant/report?from=YYYY-MM-DD&to=YYYY-MM-DD` | 每日变化、支付构成、销量、配送表现，最多 93 天 |
+| PUT | `/merchant/inventory` | 全店开关，提交布尔值 `enabled`，初始关闭 |
+| PUT | `/merchant/inventory/:id` | 盘点提交 `tracked`、`quantity` 与当前 `version`，不限量时省去数量。过期写入返回 409 |
+| GET | `/merchant/inventory/:id/history` | 按时间倒序查看盘点、订单扣减和取消返还 |
+| POST | `/merchant/product-images` | 上传不超过 5 MB 的图片二进制，获取 `imageKey` 后随商品保存，传空字符串移除 |
 | GET / POST | `/merchant/products` | 列出含已下架商品的目录或新增商品 |
 | PUT / POST | `/merchant/products/:id`、`/merchant/products/:id/status` | 编辑商品、按 `active` 上下架 |
 | GET | `/merchant/summary`、`/merchant/entries`、`/merchant/recharges` | 日期汇总、分类流水、微信充值对账 |
 | GET / PUT | `/merchant/offers` | 读取或配置充值加赠、新客与推荐优惠 |
 | POST | `/merchant/coupons` | 按会员编号发券，需要 `Idempotency-Key` |
 
-小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可管理商品、查看经营数据。只有网页密钥能授予或撤销老板权限。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
+小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可以通过会员详情管理他人，涉及老板权限必须传入匹配的 `confirmCode`，请求和结果都有权限检查。老版 `/staff/team` 接口仍禁止调整老板身份。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
+
+默认 `auth.first_user_admin: true`（环境变量 `FIRST_USER_ADMIN`）。注册事务锁定站点设置，仅允许空库第一位用户自动成为老板。已安装的水站不重分配角色。配置 `storage.product_image_dir` 或 `PRODUCT_IMAGE_DIR` 可把商品图片存到独立目录，留空则使用数据库，详见[部署说明](../deploy/README.md#商品图存储)。
+
+库存管理默认关闭。创建商品时可附带整数 `stock` 作为初始数量。商品编辑接口不覆盖现有库存。后续盘点使用专门的库存接口，版本号取管理商品列表中的 `stockVersion`，省略时按 0 处理。公开商品只有在启用库存管理且该商品受限时才返回 `stock`，数量不足时服务拒绝报价和下单。订单重试、库存扣减、钱包和优惠券更新在同一事务中处理。
 
 报价和下单省略 `returns` 时默认退回全部循环桶，明确填写 0 为不交空桶。使用优惠券传入 `couponId`，抵扣余额传入 `useWallet=true` 并在提交时给出 `expectedWallet`。金额均为分。`expectedTotal` 为扣除优惠券后的订单金额，`extra.cashDue` 为再扣余额后的到付金额。
 

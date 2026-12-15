@@ -1,0 +1,17 @@
+@import "../../ui/management.wxss";
+.person { padding: 18rpx 14rpx 40rpx; }
+.initial { width: 122rpx; height: 122rpx; margin-right: 28rpx; font-size: 54rpx; }
+.person-name { font-size: 42rpx; font-weight: 650; }
+.copy { padding-top: 8rpx; }
+.copy image { width: 26rpx; height: 26rpx; margin-left: 10rpx; }
+.metrics { padding: 31rpx 0; text-align: center; border-bottom: 1rpx solid var(--line); }
+.metrics .fill + .fill { border-left: 1rpx solid var(--line); }
+.num { margin-top: 7rpx; font-size: 33rpx; font-weight: 650; word-break: break-all; }
+.right { text-align: right; margin-left: 20rpx; }
+.cell .muted, .cell .blue { font-size: 28rpx; }
+.history { padding: 23rpx 0; }
+.history .caption { font-size: 21rpx; margin-top: 6rpx; }
+.sheet .context { margin: 8rpx 0 28rpx; }
+.sheet .note { margin: 22rpx 0; }
+.sheet textarea { width: 100%; height: 225rpx; background: #f4f5f8; padding: 26rpx; border-radius: 24rpx; }
+.danger.blue {color:var(--blue);}

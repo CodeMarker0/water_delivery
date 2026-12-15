@@ -1,0 +1,34 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'会员管理'}}" />
+<view class="manage page-body">
+  <view class="manage-search row">
+    <image src="/assets/icons/search-muted.png" />
+    <input class="fill" type="text" maxlength="36" value="{{q}}" placeholder="姓名、备注、会员编号或手机尾号" bindinput="input" confirm-type="search" bindconfirm="search" />
+    <button wx:if="{{q}}" bindtap="reset" aria-label="清空搜索"><image class="clear" src="/assets/icons/close.png" /></button>
+  </view>
+  <view class="row segment">
+    <button class="fill {{item.id === filter ? 'picked' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.text}}</button>
+  </view>
+  <view class="split line-head">
+    <view class="caption">{{ready ? '共 ' + total + ' 人' : ''}}</view><view class="caption">累计结清</view>
+  </view>
+  <view wx:if="{{error}}" class="manage-empty">{{error}}<button class="retry blue" bindtap="search">重新加载</button></view>
+  <view wx:else class="group">
+    <view class="manage-empty" wx:if="{{!ready || empty}}">{{loading ? '正在加载会员…' : '没有找到相关会员'}}</view>
+    <view class="cell member-row" wx:for="{{rows}}" wx:key="code" data-code="{{item.code}}" bindtap="detail" hover-class="pressed">
+      <view class="initial center {{item.role}}">{{item.initial}}</view>
+      <view class="fill">
+        <view class="row"><text class="truncate strong">{{item.label}}</text>
+          <text class="role-label {{item.role}}" wx:if="{{item.role !== 'customer'}}">{{item.roleLabel}}</text>
+          <text wx:if="{{item.blocked}}" class="role-label bad">限制下单</text>
+        </view>
+        <view class="caption">{{item.masked || item.code}}</view>
+        <view class="caption truncate" wx:if="{{item.remark && item.remark !== item.label}}">{{item.remark}}</view>
+      </view>
+      <view class="right digit"><view class="strong">¥{{item.settledText}}</view><view class="caption">{{item.orderCount}} 笔订单</view></view>
+      <template is="chevron" />
+    </view>
+  </view>
+  <button wx:if="{{more}}" class="more blue" loading="{{loading}}" bindtap="onReachBottom">加载更多</button>
+  <view class="hint caption" wx:if="{{ready && !empty}}">点开会员可查看订单、发优惠券或管理水站身份。</view>
+</view>

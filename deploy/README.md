@@ -12,9 +12,18 @@
 | Redis | 复用本机 6379 实例，使用逻辑库 5 和 `water:v1:` 会话前缀。逻辑库不能替代独立 ACL |
 | 发布目录 | `/srv/water-delivery/app/releases/`，`current` 指向当前版本。正常发布保留最近五个版本 |
 | 静态目录 | `/srv/water-delivery/app/assets/<图片摘要>/{products,covers}/`，Nginx 仅允许指定路径的 JPEG，拒绝符号链接 |
+| 上传的商品图 | `/srv/water-delivery/media/products/<SHA-256>.jpg`，与版本目录分离，供 Nginx 读取 |
 | 入口 | `/etc/nginx/conf.d/water.conf`，HTTPS 复用现有 Cloudflare 源站证书。接口与接单台禁止缓存，图片可缓存一年 |
 
 修改 `miniprogram/assets/products/<商品编号>.jpg` 或 `miniprogram/assets/covers/<标识>.jpg`，随下一个版本发布。商品接口返回 `assetVersion`，客户端按 `/assets/<assetVersion>/products/island.jpg` 规则拼接地址。图片内容或文件名变更都会改变版本。程序升级保留旧图片，便于旧链接和回退使用。长期运行后可按引用和缓存期限单独清理。客户文件、凭据及上传凭证不能放入这个目录。
+
+## 商品图存储
+
+小程序与网页后台都支持老板直接上传商品图。Go 只在写入时验证和处理图片。Oracle 的 `water-delivery.service` 仅在 `/srv/water-delivery/media/products` 获得额外写权限。Nginx 单独为两个授权上传接口设置 5 MB 请求上限，其他接口继续使用 24 KB 上限。读取 `/api/v1/product-images/<SHA-256>.jpg` 时由 Nginx 直接返回，响应标记为 `X-Water-Assets: nginx`，可按内容摘要缓存。
+
+从 0.2 的标准 Oracle 部署升级时，将 `oracle/enable-media.sh`、`oracle/water.conf` 和 `oracle/water-delivery.service` 放在同一受信目录，核对后执行 `sudo bash enable-media.sh`。脚本会核对当前配置、备份旧文件并验证 Nginx，再重载 Nginx 和 systemd 配置。下次正常发布或重启水站服务时生效。若站点已有自定义配置，手工合并对应目录、上传和静态资源设置。
+
+没有可写目录时，可将 `storage.product_image_dir` 留空。服务以数据库保存已处理的图片，客户端通过 20 KB 分片上传。未完成的片段按登录会话隔离，10 分钟后从 Redis 过期。之后启用目录，服务启动时会把仍有关联的图片同步到磁盘并保留旧的数据库图片地址。备份时应包含数据库和媒体目录。回退程序前需确认旧版本仍能执行库存扣减和返还。
 
 ## 发布
 

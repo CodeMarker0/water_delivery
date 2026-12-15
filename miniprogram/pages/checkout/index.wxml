@@ -35,10 +35,10 @@
       <view class="photo order-photo"><image src="{{item.image}}" mode="aspectFit" data-id="{{item.id}}" binderror="imageError" /></view>
       <view class="fill">
         <view class="order-name">{{item.name}}</view>
-        <view class="order-spec">{{item.spec}} · {{item.feature}}</view>
+        <view class="order-spec">{{item.spec}}{{item.feature ? ' · ' + item.feature : ''}} {{item.soldOut ? '已售罄' : item.stockHint}}</view>
         <view class="split order-bottom">
           <view class="line-price">¥{{item.lineAmount}}</view>
-          <template is="counter" data="{{id:item.id,value:item.qty,min:1,max:limit,label:item.name}}" />
+          <template is="counter" data="{{id:item.id,value:item.qty,min:1,max:item.soldOut ? 0 : (item.maxQty || limit),label:item.name}}" />
         </view>
       </view>
     </view>
@@ -73,6 +73,7 @@
     <view class="cell"><text class="cell-title">支付方式</text><text class="cell-value muted">{{bill.method || '货到付款'}}</text></view>
   </view>
   <view wx:if="{{!online}}" class="demo-hint">体验版仅在本机记录订单，不会实际扣款或配送</view>
+  <view wx:elif="{{bill.shortage}}" class="demo-hint">{{bill.shortage}}，请调整数量或返回选水。</view>
   <view wx:elif="{{quoteError}}" class="demo-hint">{{quoteError}}</view>
   <view wx:elif="{{bill.needsQuote}}" class="demo-hint">正在确认本单余额抵扣金额…</view>
   <view wx:elif="{{bill.depositLimited}}" class="demo-hint">部分余额仅可用于商品，剩余桶押金送达时支付。</view>
@@ -84,7 +85,8 @@
       <text class="total-title">{{bill.walletCents || bill.needsQuote ? '到付' : '合计'}}</text>
       <template is="money" data="{{amount:bill.cashDue || bill.total}}" />
     </view>
-    <button wx:if="{{quoteError}}" class="primary tap submit" bindtap="synchronize">重新确认</button>
+    <button wx:if="{{bill.shortage}}" class="primary tap submit" bindtap="goHome">返回选水</button>
+    <button wx:elif="{{quoteError}}" class="primary tap submit" bindtap="synchronize">重新确认</button>
     <button wx:elif="{{bill.needsQuote}}" class="primary submit disabled" disabled>确认金额中</button>
     <button wx:else class="primary tap submit" bindtap="submit" hover-class="squish" hover-stay-time="70">
       {{!address ? '选择地址' : (sending ? '提交中' : '提交订单')}}

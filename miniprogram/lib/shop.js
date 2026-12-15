@@ -57,6 +57,10 @@ const shop = {
     const change = Number(delta)
     if (this.data.sheet === 'product') {
       const value = this.data.quantity + change
+      if (value > catalog.limitFor(id)) {
+        if (catalog.limitFor(id) < catalog.limit) ui.toast(catalog.stockMessage(catalog.product(id)))
+        return
+      }
       if (value > 0 && value <= catalog.limit) this.setData({ quantity: value })
       return
     }
@@ -74,6 +78,8 @@ const shop = {
   buyNow(event) {
     if (this.data.catalogOnly) return this.inspect(event)
     const { id } = event.currentTarget.dataset
+    const p = catalog.product(id)
+    if (!p || p.soldOut) return ui.toast('该商品已售罄')
     const single = this.data.sheet === 'product'
     const qty = single ? this.data.quantity : 1
     if (single) this.closeSheet()
@@ -82,6 +88,10 @@ const shop = {
 
   checkout() {
     if (this.data.catalogOnly) return
+    if (this.data.bag.shortage) {
+      this.openBag()
+      return ui.toast(this.data.bag.shortage)
+    }
     if (this.data.sheet) this.closeSheet()
     if (this.data.bag.count) ui.go('checkout', '?source=cart')
   }

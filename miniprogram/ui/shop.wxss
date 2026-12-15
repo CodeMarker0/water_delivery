@@ -49,3 +49,5 @@
 .clear-bag image { width: 30rpx; height: 30rpx; margin-right: 6rpx; }
 .bag-clear-row { padding-bottom: 12rpx; }
 .share-product { padding: 14rpx 0 12rpx 28rpx; flex: none; }
+.sold-out { font-size: 26rpx; padding: 12rpx 24rpx; color: #777b84; background: #f1f2f5; border-radius: 50rpx; }
+.low-count { color: #a85300; }

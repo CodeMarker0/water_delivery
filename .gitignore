@@ -1,5 +1,6 @@
 .work/
 .codex-attachments/
+data/product-images/
 project.private.config.json
 miniprogram/miniprogram_npm/
 node_modules/

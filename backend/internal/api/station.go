@@ -28,6 +28,14 @@ func (a *API) registerStation(g *gin.RouterGroup) {
 	owner.POST("/products", a.saveProduct)
 	owner.PUT("/products/:id", a.saveProduct)
 	owner.POST("/products/:id/status", a.productStatus)
+	owner.PUT("/inventory", a.setInventory)
+	owner.PUT("/inventory/:id", a.setStock)
+	owner.GET("/inventory/:id/history", a.stockHistory)
+	owner.POST("/product-images", a.uploadImage)
+	owner.GET("/members", a.members)
+	owner.GET("/members/:code", a.memberDetail)
+	owner.PUT("/members/:code", a.manageMember)
+	owner.GET("/report", a.report)
 	owner.GET("/summary", a.summary)
 	owner.GET("/entries", a.entries)
 	owner.GET("/recharges", a.recharges)
@@ -130,12 +138,12 @@ func (a *API) assign(c *gin.Context) {
 }
 
 func (a *API) products(c *gin.Context) {
-	rows, err := a.shop.Products(c.Request.Context())
+	rows, enabled, err := a.shop.ManagedCatalog(c.Request.Context())
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"products": rows, "assetVersion": AssetVersion})
+	c.JSON(200, gin.H{"products": rows, "assetVersion": AssetVersion, "inventoryEnabled": enabled, "imageStorage": a.imageStorage()})
 }
 
 func (a *API) saveProduct(c *gin.Context) {
@@ -145,6 +153,10 @@ func (a *API) saveProduct(c *gin.Context) {
 	}
 	id := c.Param("id")
 	if id != "" && id != in.ID {
+		fail(c, shop.Invalid)
+		return
+	}
+	if in.ImageKey != nil && *in.ImageKey != "" && !a.imageExists(*in.ImageKey) {
 		fail(c, shop.Invalid)
 		return
 	}

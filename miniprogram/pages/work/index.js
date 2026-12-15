@@ -19,7 +19,10 @@ Page({
   onUnload() { this.onHide() },
   onPullDownRefresh() { this.reload().finally(() => wx.stopPullDownRefresh()) },
   home() { ui.tab('home') },
-  goods() { if (this.data.owner) ui.go('goods') },
+  manage(event) {
+    const page = event.currentTarget.dataset.page
+    if (this.data.owner && ['goods', 'inventory', 'members', 'ledger', 'report'].includes(page)) ui.go(page)
+  },
   async reload(more = false) {
     if (this.loading || this.data.updating) return
     clearTimeout(this.timer)
@@ -52,7 +55,8 @@ Page({
       const rows = offset ? this.data.rows.concat(fresh.filter(r => !this.data.rows.some(old => r.id === old.id))) : fresh
       this.setData({
         ready: true, forbidden: false, error: '', member, owner, team: team.team, rows, emptyOrders: rows.length === 0, more: fresh.length === 25,
-        summary: totals && { orders: totals.orders, collected: money(totals.collected), outstanding: money(totals.outstanding) },
+        summary: totals && { orders: totals.orders, sales: money(totals.sales), settled: totals.salesCount, pending: totals.pending,
+          collected: money(totals.collected), outstanding: money(totals.outstanding) },
         templateId: info.templateId, refreshed: stamp(Date.now()).slice(11)
       })
     } catch (e) {

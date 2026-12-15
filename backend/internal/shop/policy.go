@@ -102,6 +102,9 @@ func price(items map[string]int, returned int, products []Product) (Quote, error
 		if qty <= 0 || qty > Policy.QuantityLimit {
 			return Quote{}, Invalid
 		}
+		if p.Stock != nil && int64(qty) > *p.Stock {
+			return Quote{}, StockShortage
+		}
 		if p.Price <= 0 || p.Price > 100000000 {
 			return Quote{}, Unavailable
 		}
@@ -130,7 +133,13 @@ func products(db *gorm.DB) ([]Product, error) {
 }
 
 func (s *Service) Catalog(ctx context.Context) ([]Product, error) {
-	return products(s.DB.WithContext(ctx))
+	db := s.DB.WithContext(ctx)
+	rows, err := products(db)
+	if err != nil {
+		return nil, err
+	}
+	_, err = decorateProducts(db, rows, false)
+	return rows, err
 }
 
 func (s *Service) Quote(ctx context.Context, input Purchase) (Quote, error) {
@@ -160,6 +169,9 @@ func makeQuote(db *gorm.DB, input Purchase, now time.Time) (Quote, error) {
 	}
 	rows, err := products(db.Where("id IN ?", ids))
 	if err != nil {
+		return Quote{}, err
+	}
+	if _, err = decorateProducts(db.Session(&gorm.Session{NewDB: true}), rows, false); err != nil {
 		return Quote{}, err
 	}
 	// A missing value requests the usual one-for-one exchange. Explicit zero

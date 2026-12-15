@@ -11,65 +11,70 @@ import (
 )
 
 type Config struct {
-	HTTPAddr       string
-	GinMode        string
-	DBDriver       string
-	DBDSN          string
-	MaxOpenConns   int
-	MaxIdleConns   int
-	RedisAddr      string
-	RedisPassword  string
-	RedisDB        int
-	AuthMode       string
-	AppID          string
-	AppSecret      string
-	TemplateID     string
-	TemplateFields string
-	MessageStage   string
-	PayEnabled     bool
-	PayMerchant    string
-	PaySerial      string
-	PayKeyFile     string
-	PayPublicID    string
-	PayPublicFile  string
-	PayV3Key       string
-	PayNotifyURL   string
-	MerchantToken  string
-	Migrate        bool
-	Seed           bool
-	LogLevel       slog.Level
-	LogPath        string
+	HTTPAddr        string
+	GinMode         string
+	DBDriver        string
+	DBDSN           string
+	MaxOpenConns    int
+	MaxIdleConns    int
+	RedisAddr       string
+	RedisPassword   string
+	RedisDB         int
+	AuthMode        string
+	FirstUserAdmin  bool
+	ProductImageDir string
+	AppID           string
+	AppSecret       string
+	TemplateID      string
+	TemplateFields  string
+	MessageStage    string
+	PayEnabled      bool
+	PayMerchant     string
+	PaySerial       string
+	PayKeyFile      string
+	PayPublicID     string
+	PayPublicFile   string
+	PayV3Key        string
+	PayNotifyURL    string
+	MerchantToken   string
+	Migrate         bool
+	Seed            bool
+	LogLevel        slog.Level
+	LogPath         string
 }
 
 func (r *reader) resolve() (Config, error) {
+	r.v.SetDefault("auth.first_user_admin", true)
 	c := Config{
-		HTTPAddr:       r.address("server", "8090"),
-		GinMode:        r.value("server.mode", "release"),
-		DBDriver:       strings.ToLower(r.value("database.driver", "postgres")),
-		DBDSN:          r.value("database.dsn", ""),
-		MaxOpenConns:   r.integer("database.max_open_conns", 20),
-		MaxIdleConns:   r.integer("database.max_idle_conns", 5),
-		RedisAddr:      r.address("redis", "6379"),
-		RedisPassword:  r.value("redis.password", ""),
-		RedisDB:        r.integer("redis.db", 0),
-		MerchantToken:  r.value("auth.merchant_token", ""),
-		AuthMode:       r.value("auth.mode", "wechat"),
-		AppID:          r.value("wechat.app_id", ""),
-		AppSecret:      r.value("wechat.app_secret", ""),
-		TemplateID:     r.value("wechat.order_template", ""),
-		TemplateFields: r.value("wechat.template_fields", ""),
-		MessageStage:   r.value("wechat.message_stage", "trial"),
-		PayEnabled:     r.boolean("pay.enabled"),
-		PayMerchant:    r.value("pay.merchant", ""),
-		PaySerial:      r.value("pay.serial", ""),
-		PayKeyFile:     r.value("pay.private_key_file", ""),
-		PayPublicID:    r.value("pay.public_key_id", ""),
-		PayPublicFile:  r.value("pay.public_key_file", ""),
-		PayV3Key:       r.value("pay.api_v3_key", ""),
-		PayNotifyURL:   r.value("pay.notify_url", ""),
-		Migrate:        r.boolean("database.auto_migrate"),
-		Seed:           r.boolean("database.seed_catalog"),
-		LogPath:        r.value("log.path", ""),
+		HTTPAddr:        r.address("server", "8090"),
+		GinMode:         r.value("server.mode", "release"),
+		DBDriver:        strings.ToLower(r.value("database.driver", "postgres")),
+		DBDSN:           r.value("database.dsn", ""),
+		MaxOpenConns:    r.integer("database.max_open_conns", 20),
+		MaxIdleConns:    r.integer("database.max_idle_conns", 5),
+		RedisAddr:       r.address("redis", "6379"),
+		RedisPassword:   r.value("redis.password", ""),
+		RedisDB:         r.integer("redis.db", 0),
+		MerchantToken:   r.value("auth.merchant_token", ""),
+		AuthMode:        r.value("auth.mode", "wechat"),
+		FirstUserAdmin:  r.boolean("auth.first_user_admin"),
+		ProductImageDir: strings.TrimSpace(r.value("storage.product_image_dir", "")),
+		AppID:           r.value("wechat.app_id", ""),
+		AppSecret:       r.value("wechat.app_secret", ""),
+		TemplateID:      r.value("wechat.order_template", ""),
+		TemplateFields:  r.value("wechat.template_fields", ""),
+		MessageStage:    r.value("wechat.message_stage", "trial"),
+		PayEnabled:      r.boolean("pay.enabled"),
+		PayMerchant:     r.value("pay.merchant", ""),
+		PaySerial:       r.value("pay.serial", ""),
+		PayKeyFile:      r.value("pay.private_key_file", ""),
+		PayPublicID:     r.value("pay.public_key_id", ""),
+		PayPublicFile:   r.value("pay.public_key_file", ""),
+		PayV3Key:        r.value("pay.api_v3_key", ""),
+		PayNotifyURL:    r.value("pay.notify_url", ""),
+		Migrate:         r.boolean("database.auto_migrate"),
+		Seed:            r.boolean("database.seed_catalog"),
+		LogPath:         r.value("log.path", ""),
 	}
 	level := r.value("log.level", "info")
 	if r.err != nil {

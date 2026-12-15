@@ -2,6 +2,49 @@ package shop
 
 import "gorm.io/gorm"
 
+// These tables are independent of the original catalog and order snapshots.
+// Settings is a singleton. Never derive bootstrap rights from a missing owner.
+type StationSettings struct {
+	ID                    uint `gorm:"primaryKey;autoIncrement:false"`
+	FirstRegistrationDone bool `gorm:"not null"`
+	InventoryEnabled      bool `gorm:"not null"`
+}
+
+type ProductOptions struct {
+	ProductID string `gorm:"primaryKey;size:32"`
+	ImageKey  string `gorm:"size:64;not null"`
+	Tracked   bool   `gorm:"not null"`
+	Quantity  int64  `gorm:"not null"`
+	Version   uint64 `gorm:"not null"`
+}
+
+// Older read-only installations have no media directory. Preserve their
+// normalized JPEGs across upgrades, independently of the release package.
+type StoredImage struct {
+	Digest    string `gorm:"primaryKey;size:64"`
+	Content   []byte `gorm:"size:5242880;not null"`
+	CreatedAt int64  `gorm:"autoCreateTime:milli"`
+}
+
+type StockMovement struct {
+	ID        uint64 `gorm:"primaryKey" json:"id"`
+	ProductID string `gorm:"size:32;index;not null" json:"productId"`
+	Kind      string `gorm:"size:16;not null" json:"kind"`
+	Reference string `gorm:"size:40;index" json:"reference"`
+	Delta     int64  `json:"delta"`
+	AfterQty  int64  `json:"afterQty"`
+	Tracked   bool   `json:"tracked"`
+	Actor     string `gorm:"size:16" json:"actor"`
+	Operator  string `gorm:"size:36" json:"operator"`
+	CreatedAt int64  `gorm:"autoCreateTime:milli" json:"createdAt"`
+}
+
+type MemberPreference struct {
+	CustomerID   uint64 `gorm:"primaryKey;autoIncrement:false"`
+	OrderBlocked bool   `gorm:"not null"`
+	Remark       string `gorm:"size:160"`
+}
+
 const (
 	RoleCustomer = "customer"
 	RoleCourier  = "courier"
@@ -115,12 +158,15 @@ type Notice struct {
 // Only creates the new tables and indexes. Safe on an existing station without
 // enabling AutoMigrate, altering the five original tables or re-seeding products.
 func InstallStation(db *gorm.DB) error {
-	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}} {
+	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}, &StationSettings{}, &ProductOptions{}, &StockMovement{}, &MemberPreference{}, &StoredImage{}} {
 		if !db.Migrator().HasTable(model) {
 			if err := db.Migrator().CreateTable(model); err != nil {
 				return err
 			}
 		}
 	}
-	return db.Where("id = ?", 1).FirstOrCreate(&Offer{ID: 1, Days: 30}).Error
+	if err := db.Where("id = ?", 1).FirstOrCreate(&Offer{ID: 1, Days: 30}).Error; err != nil {
+		return err
+	}
+	return db.Where("id = ?", 1).FirstOrCreate(&StationSettings{ID: 1}).Error
 }

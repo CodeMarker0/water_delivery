@@ -146,6 +146,10 @@ func (s *Service) Team(ctx context.Context) ([]Employee, error) {
 }
 
 func (s *Service) Authorize(ctx context.Context, actor Scope, in Employee) error {
+	return s.authorize(ctx, actor, in, "", false)
+}
+
+func (s *Service) authorize(ctx context.Context, actor Scope, in Employee, expectedRole string, confirmOwner bool) error {
 	in.Code = strings.ToUpper(strings.TrimSpace(in.Code))
 	in.Name = strings.TrimSpace(in.Name)
 	if !memberCode.MatchString(in.Code) || !validText(in.Name, 24) || (in.Role != RoleCustomer && in.Name == "") ||
@@ -153,6 +157,12 @@ func (s *Service) Authorize(ctx context.Context, actor Scope, in Employee) error
 		return Invalid
 	}
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialize changes to the owner set, including two owners racing to
+		// remove each other. Lock in the same order for every role operation.
+		var owners []Member
+		if err := locked(tx).Select("customer_id").Where("role = ?", RoleOwner).Order("customer_id").Find(&owners).Error; err != nil {
+			return err
+		}
 		a, err := actor.verify(tx, true)
 		if err != nil {
 			return err
@@ -165,8 +175,25 @@ func (s *Service) Authorize(ctx context.Context, actor Scope, in Employee) error
 		if err != nil {
 			return err
 		}
-		if a.CustomerID != 0 && (in.Role == RoleOwner || m.Role == RoleOwner) {
+		if expectedRole != "" && expectedRole != m.Role {
+			return Conflict
+		}
+		if a.CustomerID != 0 && (in.Role == RoleOwner || m.Role == RoleOwner) && !confirmOwner {
 			return Forbidden
+		}
+		if a.CustomerID == m.CustomerID && in.Role != m.Role {
+			return Forbidden
+		}
+		if m.Role == RoleOwner && in.Role != RoleOwner && len(owners) <= 1 {
+			return &Problem{"last_owner", "请先授权另一位老板"}
+		}
+		if in.Role != RoleCustomer {
+			if err := mayOrder(tx, m.CustomerID); err != nil {
+				if errors.Is(err, OrderBlocked) {
+					return &Problem{"member_blocked", "请先恢复该会员的下单权限"}
+				}
+				return err
+			}
 		}
 		if in.Role == RoleCustomer {
 			var n int64
@@ -193,8 +220,7 @@ func (s *Service) Authorize(ctx context.Context, actor Scope, in Employee) error
 }
 
 func (s *Service) Products(ctx context.Context) ([]Product, error) {
-	var list []Product
-	err := s.DB.WithContext(ctx).Order("position,id").Find(&list).Error
+	list, _, err := s.ManagedCatalog(ctx)
 	return list, err
 }
 
@@ -249,6 +275,9 @@ func (s *Service) SaveProduct(ctx context.Context, a Scope, p Product, create bo
 			return &Problem{"duplicate_product", "商品编号已存在"}
 		}
 		if err != nil {
+			return err
+		}
+		if err = saveOptions(tx, auth, p, create, s.Now().UnixMilli()); err != nil {
 			return err
 		}
 		note := fmt.Sprintf("%s · %s · %d 分", p.Name, p.Spec, p.Price)

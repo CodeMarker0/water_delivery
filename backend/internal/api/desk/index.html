@@ -34,7 +34,7 @@
         <button data-tab="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="8" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="3" y="15" width="7" height="6" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/></svg>营业概览</button>
         <button data-tab="orders"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="3"/><rect x="9" y="2" width="6" height="4" rx="1.5" fill="white"/><path d="M9 11h6M9 15h4"/></svg>配送订单<span id="badge" hidden></span></button>
         <button data-tab="goods"><svg viewBox="0 0 24 24"><path d="M3.5 8h17l.8 11a2 2 0 0 1-2 2H4.7a2 2 0 0 1-2-2zM8 9V7a4 4 0 0 1 8 0v2"/></svg>商品管理</button>
-        <button data-tab="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-8 14-8 14 0M16 4a4 4 0 0 1 0 8M18 15q4 1 4 5"/></svg>水站成员</button>
+        <button data-tab="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-8 14-8 14 0M16 4a4 4 0 0 1 0 8M18 15q4 1 4 5"/></svg>会员管理</button>
         <button data-tab="ledger"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M7 15h4"/></svg>经营流水</button>
         <button data-tab="offers"><svg viewBox="0 0 24 24"><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 5v3m0 3v2m0 3v3"/></svg>储值与优惠</button>
       </nav>
@@ -53,6 +53,7 @@
         <div id="snapshot" class="line-items"></div>
         <div class="subhead"><h2>待接订单</h2><button class="link" id="all-orders">查看全部订单 ›</button></div>
         <div id="waiting"></div>
+        <div id="report-detail"></div>
       </section>
       <section id="orders" class="view" hidden>
         <div class="toolbar"><div id="state" class="segments">
@@ -63,21 +64,28 @@
         <div id="cards" class="cards"></div><div class="pages" id="orders-pages"></div>
       </section>
       <section id="goods" class="view" hidden>
-        <div class="toolbar"><p id="inventory"></p><button id="add-product" class="primary">新增商品</button></div>
+        <div class="toolbar"><p id="inventory"></p><div class="tools"><button class="control" id="stock-switch">开启库存管理</button><button id="add-product" class="primary">新增商品</button></div></div>
         <div class="panel scroll" id="catalog"></div>
-        <p class="hint">下架不会删除历史订单。新商品图片按商品编号随静态资源发布，未匹配图片时显示水滴图标。</p>
+        <p class="hint">可先录入商品库存，开启库存管理后按剩余数量销售。下单扣减、取消返还，未设置库存的商品不限量。支持上传 JPG、PNG 或 WebP 图片。</p>
       </section>
       <section id="team" class="view" hidden>
-        <div class="toolbar"><p>授权后，成员在小程序「我的」中进入水站工作台。</p><button id="add-member" class="primary">授权成员</button></div>
+        <div class="toolbar"><h2>水站成员</h2><button id="add-member" class="primary">授权成员</button></div>
         <div class="panel scroll" id="members"></div>
-        <section class="guide"><h2>首次授权</h2>
+        <div class="subhead"><h2 id="directory-title">全部会员</h2></div>
+        <form id="find-member" class="toolbar filters">
+          <label class="grow">查找会员<input name="q" type="search" placeholder="姓名、备注、编号或手机尾号" maxlength="36"></label>
+          <label>身份<select name="role"><option value="all">全部</option><option value="customer">顾客</option><option value="staff">水站成员</option><option value="blocked">限制下单</option></select></label>
+          <button class="control" type="submit">查询</button>
+        </form>
+        <div class="panel scroll" id="directory"></div><div class="pages" id="team-pages"></div>
+        <section class="guide"><h2>成员授权</h2>
           <p>请本人用微信打开「我的」，点击会员编号复制。与本人核对编号后填写称呼和身份。员工无需知晓水站管理密钥。</p>
           <p>老板可接单、指派、配送、查账和维护商品。送水工可接单并将订单交给同事，只有负责配送的人能查看完整收货信息。</p>
         </section>
       </section>
       <section id="ledger" class="view" hidden>
         <form class="toolbar filters" id="filter">
-          <label>类别<select name="category"><option value="all">全部流水</option><option value="funds">资金</option><option value="recharges">微信充值单</option><option value="orders">订单与配送</option><option value="offers">优惠</option><option value="products">商品</option><option value="team">成员权限</option></select></label>
+          <label>类别<select name="category"><option value="all">全部流水</option><option value="funds">资金</option><option value="recharges">微信充值单</option><option value="orders">订单与配送</option><option value="offers">优惠</option><option value="products">商品</option><option value="inventory">库存</option><option value="team">成员权限</option></select></label>
           <label>开始日期<input type="date" name="from"></label><label>结束日期<input type="date" name="to"></label>
           <label class="grow">查找<input type="search" name="ref" placeholder="订单号或会员编号" maxlength="64"></label>
           <button class="primary" type="submit">查询</button><button class="control" type="button" id="csv">导出本页</button>

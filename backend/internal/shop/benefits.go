@@ -222,6 +222,9 @@ func (s *Service) CustomerQuote(ctx context.Context, id uint64, in Purchase) (Qu
 	var q Quote
 	now := s.Now()
 	tx := s.DB.WithContext(ctx)
+	if err := mayOrder(tx, id); err != nil {
+		return q, err
+	}
 	q, err := makeQuote(tx, in, now)
 	if err != nil {
 		return q, err

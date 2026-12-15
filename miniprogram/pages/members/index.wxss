@@ -1,0 +1,6 @@
+@import "../../ui/management.wxss";
+.line-head { margin: 0 18rpx 14rpx 14rpx; padding-right: 49rpx; }
+.member-row { padding: 26rpx 0; min-height: 139rpx; }
+.member-row .caption { margin-top: 6rpx; font-size: 23rpx; }
+.right { text-align: right; margin-left: 15rpx; font-size: 28rpx; }
+.member-row .bad { color: #c43731; }

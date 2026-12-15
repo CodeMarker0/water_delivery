@@ -1,11 +1,34 @@
 .work { padding-top: 20rpx; }
 .intro { margin: 8rpx 8rpx 28rpx; }
 .station-name { font-size: 53rpx; font-weight: 700; letter-spacing: -1.5rpx; margin-bottom: 3rpx; }
-.goods-link { font-weight: 600; font-size: 27rpx; color: #0873dc; background: #e4efff; border-radius: 60rpx; padding: 18rpx 28rpx; }
-.summary { padding: 32rpx 8rpx; text-align: center; }
+.intro.owner { margin: 0 6rpx 20rpx; }
+.owner .fill { display: flex; align-items: center; }
+.owner .station-name { font-size: 33rpx; margin: 0 17rpx 0 0; max-width: 265rpx; letter-spacing: 0; }
+.owner .label { font-size: 24rpx; white-space: nowrap; }
+.intro button { font-size: 26rpx; padding: 10rpx 0 10rpx 16rpx; }
+.overview { padding-top: 31rpx; }
+.overview .chevron { margin-left: 2rpx; width: 28rpx; }
+.figure { font-size: 76rpx; font-weight: 650; letter-spacing: -1.6rpx; margin: 0 0 24rpx; }
+.figure text { margin-left: 20rpx; letter-spacing: 0; font-weight: 400; font-size: 23rpx; white-space: nowrap; }
+.summary { padding: 23rpx 0 26rpx; text-align: center; }
 .summary .fill + .fill { border-left: 1rpx solid var(--line); }
 .summary text { color: var(--gray); font-size: 23rpx; }
 .summary .num { font-size: 36rpx; font-weight: 650; margin-top: 8rpx; word-break: break-all; }
+.shortcuts { padding: 28rpx 4rpx; }
+.shortcuts button { flex-direction: column; font-weight: 500; font-size: 25rpx; }
+.shortcut { height: 78rpx; width: 78rpx; border-radius: 24rpx; margin-bottom: 12rpx; }
+.shortcut image { height: 42rpx; width: 42rpx; }
+.sky { background: #e7f1ff; }
+.sky image { filter: brightness(0) saturate(100%) invert(37%) sepia(90%) saturate(3500%) hue-rotate(201deg); }
+.mint { background: #e0f5ed; }
+.violet { background: #eeeafb; }
+.violet image { filter: brightness(0) saturate(100%) invert(45%) sepia(65%) saturate(1000%) hue-rotate(218deg); }
+.sand { background: #fff0dd; }
+.sand image { filter: brightness(0) saturate(100%) invert(51%) sepia(82%) saturate(1303%) hue-rotate(355deg); }
+.box-mark { width: 38rpx; height: 31rpx; border: 4rpx solid #14805c; border-radius: 6rpx; position: relative; margin-top: 6rpx; }
+.box-mark::before, .box-mark::after { content:''; position: absolute; background:#14805c; border-radius: 4rpx; }
+.box-mark::before { width: 44rpx; height: 5rpx; top: -13rpx; left: -7rpx; }
+.box-mark::after { width: 14rpx; height: 4rpx; top: 6rpx; left: 8rpx; }
 .remind { margin: 6rpx 12rpx 12rpx; }
 .small { font-size: 23rpx; }
 .remind button { padding: 18rpx 8rpx; }

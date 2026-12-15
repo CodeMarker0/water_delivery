@@ -9,6 +9,14 @@
 .thumb { width: 126rpx; height: 126rpx; margin-right: 22rpx; }
 .toggle { font-size: 27rpx; background: #f1f2f5; border-radius: 50rpx; padding: 15rpx 24rpx; margin-left: 12rpx; }
 .tip { padding: 0 16rpx; }
+.cover { width: 128rpx; height: 128rpx; background: #f4f5f8; border-radius: 23rpx; margin-right: 20rpx; }
+.cover.center .icon { background: var(--blue); border-radius: 50%; width: 56rpx; height: 56rpx; padding: 10rpx; }
+.picture { padding: 16rpx 0 28rpx; }
+.picture .label { font-size: 23rpx; margin-top: 6rpx; }
+.picture button { padding: 18rpx 0 18rpx 16rpx; }
+.low { color: #b6500f; }
+.inventory { margin: 20rpx auto; padding: 18rpx; }
 .form { height: 53vh; }
+.form .cell, .form .hint { width: calc(100% - 16rpx); }
 .form input { flex: 1; margin-left: 26rpx; text-align: right; min-width: 0; }
 .form textarea { padding: 24rpx; border-radius: 22rpx; background: #f3f4f7; height: 168rpx; width: 100%; }

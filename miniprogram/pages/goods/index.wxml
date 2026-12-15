@@ -19,13 +19,15 @@
         <view class="fill">
           <view class="item-name">{{item.name}}</view>
           <view class="label muted">{{item.spec}}</view>
+          <view wx:if="{{inventoryEnabled && item.tracked}}" class="label {{item.soldOut || item.low ? 'low' : 'muted'}}">{{item.soldOut ? '已售罄' : '库存 ' + item.stock + ' ' + item.unit}}</view>
           <view class="strong">¥{{item.amount}} <text wx:if="{{!item.active}}" class="label muted">已下架</text></view>
         </view>
         <button disabled="{{busy}}" class="toggle {{item.active ? '' : 'blue'}}" catchtap="toggle" data-id="{{item.id}}" hover-class="squish">{{item.active ? '下架' : '上架'}}</button>
       </view>
       <view wx:if="{{emptyGoods}}" class="empty muted">此分类暂无商品</view>
     </view>
-    <view class="label muted tip">点商品可修改价格和规格。新商品先存为下架，确认后再上架。</view>
+    <view class="label muted tip">点商品可修改图片、价格和规格。新商品保存后需手动上架。</view>
+    <button class="blue label inventory" bindtap="inventory">管理商品库存</button>
   </block>
 </view>
 <view class="sheet-root" wx:if="{{sheet}}">
@@ -33,17 +35,28 @@
   <view class="sheet" style="{{sheetStyle}}">
     <template is="sheet-head" data="{{title:editing ? '编辑商品' : '新增商品'}}" />
     <scroll-view class="form" scroll-y="{{true}}">
-      <view class="cell">编号<input data-field="id" value="{{draft.id}}" disabled="{{editing}}" maxlength="32" placeholder="如 spring-12" bindinput="field" /></view>
+      <view class="cell picture">
+        <image wx:if="{{photo}}" class="cover" src="{{photo}}" mode="aspectFit" bindtap="preview" />
+        <view wx:else class="cover center" bindtap="pickPhoto"><image class="icon" src="/assets/icons/add.png"/></view>
+        <view class="fill" bindtap="pickPhoto">
+          <view class="blue strong">{{photo ? '更换商品图' : '选择商品图'}}</view>
+          <view class="muted label">拍照或从相册选择，最大 5 MB</view>
+        </view>
+        <button wx:if="{{chosenPhoto || (draft.imageKey && !clearPhoto)}}" class="label muted" bindtap="removePhoto">移除</button>
+      </view>
       <view class="cell">名称<input data-field="name" value="{{draft.name}}" maxlength="48" placeholder="商品名称" bindinput="field" /></view>
       <view class="cell">售价（元）<input type="digit" data-field="amount" value="{{draft.amount}}" placeholder="0.00" bindinput="field" /></view>
       <view class="cell">规格<input data-field="spec" value="{{draft.spec}}" maxlength="48" placeholder="如 18.9L / 桶" bindinput="field" /></view>
       <view class="cell">单位<input data-field="unit" value="{{draft.unit}}" maxlength="6" bindinput="field" /></view>
+      <view class="cell" wx:if="{{!editing}}">初始库存<input type="number" maxlength="8" value="{{initialStock}}" placeholder="留空不限量" bindinput="initialStock" /></view>
+      <view wx:if="{{!editing && !inventoryEnabled}}" class="label muted">开启库存管理后，初始库存才会用于下单。</view>
       <view class="cell split">分类<picker mode="selector" range="{{categories}}" value="{{categoryIndex}}" bindchange="category"><view class="blue">{{draft.category}} ›</view></picker></view>
       <view class="cell">标签<input data-field="feature" value="{{draft.feature}}" maxlength="30" placeholder="如 循环桶" bindinput="field" /></view>
       <view class="cell split">需要换桶<switch color="#087af6" data-field="returnable" checked="{{draft.returnable}}" bindchange="field" /></view>
       <view class="cell">排序<input type="number" data-field="position" maxlength="5" value="{{draft.position}}" bindinput="field" /></view>
+      <view class="cell">商品编号<input data-field="id" value="{{draft.id}}" disabled="{{editing}}" maxlength="32" placeholder="留空自动生成" bindinput="field" /></view>
       <textarea maxlength="240" value="{{draft.description}}" data-field="description" bindinput="field" placeholder="商品介绍（选填）" />
     </scroll-view>
-    <button class="primary sheet-action" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{editing ? '保存修改' : '保存为下架商品'}}</button>
+    <button class="primary sheet-action" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{uploading ? '正在上传商品图' + (percent ? ' ' + percent + '%' : '') : (editing ? '保存修改' : '保存为下架商品')}}</button>
   </view>
 </view>

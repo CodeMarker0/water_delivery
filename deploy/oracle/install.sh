@@ -60,6 +60,8 @@ if ! id water-publish >/dev/null 2>&1; then
 fi
 install -d -o root -g root -m 0755 "$publisher" "$publisher/.ssh" /srv/water-delivery
 install -d -o water-publish -g water-publish -m 0755 "$app" "$app/releases" "$app/assets"
+install -d -o root -g root -m 0755 /srv/water-delivery/media
+install -d -o water-delivery -g water-delivery -m 0755 /srv/water-delivery/media/products
 if [[ ! -d /usr/local/libexec ]]; then install -d -m 0755 /usr/local/libexec; fi
 install -o root -g root -m 0755 release.py /usr/local/libexec/water-release
 install -o root -g root -m 0440 water-publish.sudoers /etc/sudoers.d/water-delivery

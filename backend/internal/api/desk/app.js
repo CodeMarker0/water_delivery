@@ -2,10 +2,11 @@
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => [...document.querySelectorAll(selector)]
-const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品管理', team: '水站成员', ledger: '经营流水', offers: '储值与优惠' }
+const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品管理', team: '会员管理', ledger: '经营流水', offers: '储值与优惠' }
 const states = { pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
 const kinds = {
+  inventory: '库存开关', stock: '调整库存', member: '会员管理',
   place: '下单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货', cancel: '取消',
   collect: '到付收款', sale: '订单结清', spend: '余额抵扣', refund: '余额退回', recharge: '微信充值',
   coupon: '发券', redeem: '核销优惠券', restore: '退回优惠券', offer: '调整活动',
@@ -14,6 +15,7 @@ const kinds = {
 let token = '', view = 'overview', state = 'active', period = 'today', offset = 0
 let generation = 0, busy = false, editing, lastPending, notifications = false, timer, filter = {}, couponAttempt
 let people = [], products = [], orders = [], csv = []
+let members = [], memberQuery = {}, tracking = false, imageStorage = 'files', previewURL
 const pageSize = 20
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const currency = fen => '¥' + (Number(fen || 0) / 100).toFixed(2).replace(/\.00$/, '')
@@ -41,10 +43,11 @@ function logout() {
   notifications = false
   lastPending = undefined
   people = []; products = []; orders = []; csv = []; filter = {}
+  members = []; memberQuery = {}
   couponAttempt = undefined
   if ($('#editor').open) $('#editor').close()
   for (const form of $$('form')) form.reset()
-  for (const id of ['cards','waiting','metrics','members','fields','catalog','journal','snapshot','capabilities','error']) $('#' + id).replaceChildren()
+  for (const id of ['cards','waiting','metrics','members','fields','catalog','journal','snapshot','capabilities','error','directory','report-detail']) $('#' + id).replaceChildren()
   $('#desk').hidden = true
   $('#gate').hidden = false
   $('#notify').textContent = '开启浏览器新单提醒'
@@ -54,15 +57,17 @@ function logout() {
 async function request(path, method = 'GET', data, key) {
   if (!token) throw Error('请登录')
   const auth = token
+  const binary = data instanceof ArrayBuffer
   const res = await fetch('/api/v1/merchant' + path, {
     method, cache: 'no-store', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + auth, ...(data ? { 'Content-Type': 'application/json' } : {}),
+    headers: { Authorization: 'Bearer ' + auth, ...(data ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}) },
-    body: data ? JSON.stringify(data) : undefined
+    body: binary ? data : (data ? JSON.stringify(data) : undefined)
   })
   if (auth !== token) throw Error('会话已结束')
   if (res.status === 401) { logout(); throw Error('管理密钥无效，请核对后重试') }
   if (res.status === 204) return null
+  if (res.status === 413) throw Error('图片过大，请压缩后重新上传')
   const body = await res.json()
   if (!res.ok) throw Error(body.message || '请求未完成，请稍后再试')
   return body
@@ -87,6 +92,110 @@ function renderSummary(r) {
   $('#metrics').innerHTML = cells.map(([label, number, note]) => `<div class="panel metric"><span>${label}</span><strong>${number}</strong><small>${note}</small></div>`).join('')
   $('#snapshot').innerHTML = [['待接单', r.pending + ' 笔'], ['待收款', currency(r.outstanding)], ['会员总余额',currency(r.balance)],
     ['本期抵扣',currency(r.spent)], ['本期退回',currency(r.refund)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')
+}
+function renderReport(r) {
+  const stats=[['下单会员',r.customers+' 人'],['新增会员',r.newMembers+' 人'],['已送达',r.delivered+' 单'],['取消订单',r.cancelled+' 单'],['订单均价',r.summary.salesCount?currency(Math.round(r.summary.sales/r.summary.salesCount)):'—']]
+  const goods=table(['商品','已结清件数','券前金额'],r.products.map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.spec)+'</small>',p.quantity,currency(p.gross)]),'该时段暂无结清商品')
+  const riders=table(['实际配送人','送达单数','件数','回收空桶'],r.couriers.map(c=>[esc(c.name||'历史配送'),c.orders,c.units,c.returned]),'该时段暂无配送记录')
+  const daily=r.days.length>1?'<details class="daily"><summary>查看每日订单与结清金额</summary><div class="panel scroll">'+
+    table(['日期','下单笔数','结清额'],r.days.slice().reverse().map(day=>[esc(day.date),day.orders,currency(day.sales)]),'暂无记录')+'</div></details>':''
+  $('#report-detail').innerHTML='<div class="subhead"><h2>经营明细</h2></div>'+
+    '<div class="line-items">'+stats.map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join('')+'</div>'+
+    '<div class="columns"><section><h3>商品销量</h3><div class="panel scroll">'+goods+'</div></section>'+
+    '<section><h3>配送表现</h3><div class="panel scroll">'+riders+'</div></section></div>'+daily+
+    '<p class="hint">下单与取消按下单日统计，配送按送达日，结清按结清日。商品金额不含押金，展示前 20 款。</p>'
+}
+function imageURL(key) {
+  if(!/^[0-9a-f]{64}$/.test(key||''))return ''
+  return '/api/v1/'+(imageStorage==='database'?'catalog-images':'product-images')+'/'+key+'.jpg'
+}
+async function uploadPhoto(file) {
+  if(file.size>5*1024*1024)throw Error('图片不能超过 5 MB')
+  const bytes=await file.arrayBuffer()
+  const size=20*1024
+  const count=imageStorage==='database'?Math.ceil(bytes.byteLength/size):1
+  const url='/product-images'
+  let result
+  if(count===1)result=await request(url,'POST',bytes)
+  else{
+    const id=crypto.randomUUID().replaceAll('-','')
+    const endpoint=url+'?upload='+id+'&count='+count+'&part='
+    for(let i=0;i<count-1;i+=4) {
+      $('#save').textContent='上传 '+Math.round(i*100/count)+'%'
+      await Promise.all(Array.from({length:Math.min(4,count-1-i)},(_,j)=>
+        request(endpoint+(i+j),'POST',bytes.slice((i+j)*size,(i+j+1)*size))))
+    }
+    result=await request(endpoint+(count-1),'POST',bytes.slice((count-1)*size))
+  }
+  if(!imageURL(result.imageKey))throw Error('未能确认图片保存结果')
+  return result.imageKey
+}
+function stockForm(p) {
+  const path='/inventory/'+encodeURIComponent(p.id)
+  const tracked=Number.isInteger(p.stock)
+  dialog('调整库存','<p>'+esc(p.name)+' · '+esc(p.spec)+'　当前 '+(tracked?p.stock+' '+esc(p.unit):'不限量')+'</p>'+
+    select('操作','mode',tracked?{count:'盘点',add:'补货',unlimited:'不限量'}:{count:'设置实际库存',unlimited:'不限量'},'count')+
+    field('实际库存','quantity',tracked?p.stock:'','number','min="0" max="99999999" step="1" required')+
+    '<div id="history" class="scroll"></div>',async data=>{
+      const input={version:p.stockVersion||0,tracked:data.mode!=='unlimited'}
+      if(input.tracked)input.quantity=Number(data.quantity)+(data.mode==='add'?p.stock:0)
+      if(input.quantity>99999999)throw Error('库存不能超过 99999999')
+      await request(path,'PUT',input)
+    },'保存库存')
+  const form=$('#edit').elements
+  form.mode.onchange=()=>{
+    form.quantity.disabled=form.mode.value==='unlimited'
+    form.quantity.value=form.mode.value==='count' && tracked?p.stock:''
+    form.quantity.min=form.mode.value==='add'?'1':'0'
+    form.quantity.parentNode.firstChild.textContent=form.mode.value==='add'?'补货数量':'实际库存'
+  }
+  const box=$('#history')
+  request(path+'/history?limit=10').then(data=>{
+    box.innerHTML=table(['时间','变动','结余'],data.movements.map(row=>[date(row.createdAt),
+      ({count:'盘点',order:'订单',cancel:'取消'})[row.kind]+' '+(row.delta>0?'+':'')+row.delta,row.tracked?row.afterQty:'不限量']),'暂无库存变动')
+  }).catch(err=>{box.textContent=errorMessage(err)})
+}
+function renderDirectory(data) {
+  members=data.members.slice(0,pageSize)
+  $('#directory-title').textContent='会员名册 · '+data.total+' 人'
+  $('#directory').innerHTML=table(['会员','身份','订单','累计结清','余额','可用券','操作'],members.map((m,i)=>{
+    const button=(key,label)=>'<button class="link" data-customer="'+i+'" data-option="'+key+'">'+label+'</button>'
+    const operations=[button('note','备注'),button('coupon','发券'),button('ledger','流水')]
+    if(m.role==='customer')operations.push(button('grant','授权'),button('limit',m.blocked?'恢复下单':'限制下单'))
+    return ['<b>'+esc(m.name||m.contactName||m.code)+'</b><small>'+esc(m.code)+'　'+esc(m.masked)+'</small><small>'+esc(m.remark)+'</small>',
+      roles[m.role]+(m.blocked?'<small>限制下单</small>':''),m.orderCount,currency(m.settled),currency(m.balance),m.couponCount,operations.join('　')]
+  }),'未找到相关会员')
+  pager('team',data.members.length)
+}
+function memberAction(btn,m) {
+  if(!m)return
+  const action=btn.dataset.option
+  if(action==='grant')return memberForm({...m,name:m.contactName,role:'courier'})
+  if(action==='coupon'){
+    navigate('offers')
+    $('#coupon').elements.code.value=m.code
+    $('#coupon').scrollIntoView({block:'center'})
+    return
+  }
+  if(action==='ledger'){
+    filter={ref:m.code,category:'all'}
+    $('#filter').reset()
+    $('#filter').elements.ref.value=m.code
+    return navigate('ledger')
+  }
+  const update=changes=>request('/members/'+encodeURIComponent(m.code),'PUT',{action:'preferences',expectedRole:m.role,...changes})
+  if(action==='note')return dialog('会员备注',field('仅老板可见','remark',m.remark,'text','maxlength="80"'),data=>update(data))
+  if(action==='limit' && confirm((m.blocked?'恢复':'限制')+'会员 '+m.code+' 下单？历史订单和余额将保留。'))run(()=>update({blocked:!m.blocked}),btn)
+}
+$('#find-member').onsubmit=e=>{
+  e.preventDefault()
+  memberQuery=Object.fromEntries(new FormData(e.target))
+  offset=0
+  refresh()
+}
+$('#stock-switch').onclick=e=>{
+  const msg=tracking?'暂停后新订单不再扣减库存。已记录的数量保留。':'已设置库存的商品将按剩余数量销售。未设置库存的商品仍然不限量。'
+  if(confirm(msg+'确认继续？'))run(()=>request('/inventory','PUT',{enabled:!tracking}),e.currentTarget)
 }
 function orderCard(o) {
   const x = o.extra || { cashDue: o.total }, address = o.address
@@ -126,13 +235,17 @@ function renderOrders(result, overview) {
 }
 function renderProducts(data) {
   products = data.products
+  imageStorage = data.imageStorage
+  tracking = data.inventoryEnabled
+  $('#stock-switch').textContent = tracking ? '暂停库存管理' : '开启库存管理'
   const active = products.filter(p=>p.active).length
-  $('#inventory').textContent = '在售 ' + active + ' 件　已下架 ' + (products.length-active) + ' 件'
-  $('#catalog').innerHTML = table(['商品','类别','单价','桶型','排序','状态','操作'], products.map((p,i)=>{
-    const src = /^[a-f0-9]{32}$/.test(data.assetVersion) && /^[a-z0-9-]+$/.test(p.id) ? '/assets/' + data.assetVersion + '/products/' + p.id + '.jpg' : ''
+  $('#inventory').textContent = '上架 ' + active + ' 款　下架 ' + (products.length-active) + ' 款　库存管理' + (tracking ? '已开启' : '已暂停')
+  $('#catalog').innerHTML = table(['商品','类别','单价','桶型','排序','库存','状态','操作'], products.map((p,i)=>{
+    const src = imageURL(p.imageKey) || (/^[a-f0-9]{32}$/.test(data.assetVersion) && /^[a-z0-9-]+$/.test(p.id) ? '/assets/' + data.assetVersion + '/products/' + p.id + '.jpg' : '')
     const photo = `<div class="photo"><svg><use href="#drop"/></svg>${src ? '<img src="' + src + '" alt="">' : ''}</div>`
     return [`<div class="product">${photo}<div><b>${esc(p.name)}</b><small>${esc(p.spec)} · ${esc(p.id)}</small></div></div>`,esc(p.category),currency(p.price),p.returnable?'循环桶':'免押金',p.position,
-      `<span class="pill ${p.active?'done':''}">${p.active?'在售':'已下架'}</span>`,
+      `<button class="link ${p.stock <= 5?'red':''}" data-stock="${i}">${Number.isInteger(p.stock) ? p.stock+' '+esc(p.unit) : '不限量'} ›</button>`,
+      `<span class="pill ${p.active?'done':''}">${!p.active ? '已下架' : (tracking && p.stock===0 ? '售罄' : '在售')}</span>`,
       `<button class="link" data-product="${i}">编辑</button>　<button class="link" data-switch="${i}">${p.active?'下架':'上架'}</button>`]
   }), '还没有商品')
   $$('#catalog img').forEach(img => {
@@ -212,10 +325,10 @@ async function refresh(silent=false) {
   try {
     const pending=request('/orders?state=pending&limit=100')
     const load = {
-      overview:()=>request('/summary'+since()),
+      overview:()=>request('/report'+since()),
       orders:()=>request('/orders?state='+state+'&limit=21&offset='+offset),
       goods:()=>request('/products'),
-      team:()=>request('/team'),
+      team:()=>Promise.all([request('/team'), request('/members?'+new URLSearchParams({...memberQuery,offset,limit:21}))]),
       ledger:()=>request((filter.category==='recharges'?'/recharges?':'/entries?')+new URLSearchParams({...filter,offset,limit:21})),
       offers:()=>request('/offers')
     }
@@ -223,9 +336,9 @@ async function refresh(silent=false) {
     if(seq!==generation||!token)return
     updatePending(batch.orders)
     if (result) {
-      if (view==='overview') {renderSummary(result);renderOrders(batch,true)}
+      if (view==='overview') {renderSummary(result.summary);renderReport(result);renderOrders(batch,true)}
       if (view==='orders') renderOrders(result,false)
-      if (view==='team') renderMembers(result)
+      if (view==='team') {renderMembers(result[0]);renderDirectory(result[1])}
       if (view==='goods') renderProducts(result)
       if (view==='ledger') renderJournal(result)
       if (view==='offers') renderOffers(result)
@@ -286,6 +399,10 @@ function memberForm(existing) {
 function productForm(p) {
   const initial=p||{id:'',name:'',price:0,unit:'桶',category:'桶装水',spec:'',feature:'',description:'',position:products.length+1,returnable:false}
   dialog(p?'编辑商品':'新增商品',
+    '<label>商品图（最大 5 MB）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>'+
+    '<img id="photo-preview" class="photo-preview" hidden alt="商品图片预览">'+
+    (p?.imageKey?'<label class="remove-photo"><input type="checkbox" name="removePhoto">移除已上传的图片</label>':'')+
+    (p?'':field('初始库存（留空不限量）','stock','','number','min="0" max="99999999" step="1"'))+
     field('商品名称','name',initial.name,'text','required maxlength="48"')+
     pair(field('编号','id',initial.id,'text',p?'readonly':'required maxlength="32" pattern="[a-z0-9][a-z0-9\\-]{0,31}" placeholder="如 spring-12"'),select('类别','category',{'桶装水':'桶装水','瓶装水':'瓶装水','配件':'配件'},initial.category))+
     pair(field('售价（元）','price',initial.price/100 || '','number','required min=".01" step=".01"'),field('单位','unit',initial.unit,'text','required maxlength="6"'))+
@@ -293,7 +410,25 @@ function productForm(p) {
     pair(field('排序','position',initial.position,'number','required min="0" max="99999"'),select('水桶回收','returnable',{'true':'需要换桶','false':'无需换桶'},String(initial.returnable)))+
     `<label>商品介绍<textarea name="description" maxlength="240">${esc(initial.description)}</textarea></label>`+
     (p?'':'<p class="hint">新商品先存为下架。请核对价格和图片后上架。</p>'),
-    data=>request('/products'+(p?'/'+encodeURIComponent(p.id):''),p?'PUT':'POST',{...data,price:cents(data.price),position:Number(data.position),returnable:data.returnable==='true',active:p?p.active:false}))
+    async data=>{
+      const { photo, removePhoto, stock, ...fields }=data
+      const input={...fields,price:cents(data.price),position:Number(data.position),returnable:data.returnable==='true',active:p?p.active:false}
+      if (!p && stock!=='') input.stock=Number(stock)
+      if (photo?.size) input.imageKey=await uploadPhoto(photo)
+      else if (removePhoto) input.imageKey=''
+      await request('/products'+(p?'/'+encodeURIComponent(p.id):''),p?'PUT':'POST',input)
+    })
+  const preview=$('#photo-preview')
+  const original=imageURL(p?.imageKey)
+  if (original) {preview.src=original;preview.hidden=false}
+  $('#edit').elements.photo.onchange=e=>{
+    const file=e.target.files[0]
+    if (previewURL) URL.revokeObjectURL(previewURL)
+    previewURL=file ? URL.createObjectURL(file) : ''
+    if (previewURL || original) preview.src=previewURL || original
+    preview.hidden=!file&&!original
+    if (file && $('#edit').elements.removePhoto) $('#edit').elements.removePhoto.checked=false
+  }
 }
 async function run(job,button) {
   if(busy||!token)return
@@ -312,6 +447,7 @@ async function run(job,button) {
     else flash(errorMessage(err))
   } finally {
     busy=false
+    if(button.id==='save' && $('#editor').open) button.textContent='保存'
     button.disabled=false
     if(updated)await refresh()
   }
@@ -356,7 +492,7 @@ $('#add-member').onclick=()=>memberForm()
 $('#add-product').onclick=()=>productForm()
 $('#csv').onclick=exportPage
 $('#close').onclick=$('#cancel').onclick=()=>$('#editor').close()
-$('#editor').onclose=()=>{ $('#fields').replaceChildren();editing=null;$('#refresh').disabled=false }
+$('#editor').onclose=()=>{ if(previewURL)URL.revokeObjectURL(previewURL);previewURL='';$('#fields').replaceChildren();editing=null;$('#refresh').disabled=false }
 $('#edit').onsubmit=e=>{
   e.preventDefault()
   if(editing)run(()=>editing(Object.fromEntries(new FormData(e.target))),$('#save'))
@@ -412,6 +548,8 @@ $('#desk').addEventListener('click',e=>{
   if(d.move){offset=Math.max(0,offset+Number(d.move)*pageSize);refresh()}
   if(d.member!==undefined)memberForm(people[d.member])
   if(d.product!==undefined)productForm(products[d.product])
+  if(d.stock!==undefined)stockForm(products[d.stock])
+  if(d.customer!==undefined)memberAction(b,members[Number(d.customer)])
   if(d.remove!==undefined){
     const p=people[d.remove]
     if(confirm('撤销 '+p.name+' 的水站权限？顾客账号不受影响。'))run(()=>request('/team','PUT',{code:p.code,role:'customer',name:''}),b)

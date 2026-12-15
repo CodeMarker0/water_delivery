@@ -7,10 +7,11 @@
       </view>
       <view class="fill product-info">
         <view class="product-name">{{item.name}}</view>
-        <view class="product-spec">{{item.spec}}<text class="spec-gap">·</text>{{item.feature}}</view>
+        <view class="product-spec">{{item.spec}}<text class="spec-gap" wx:if="{{item.feature || item.stockHint}}">·</text><text class="{{item.stockHint ? 'low-count' : ''}}">{{item.stockHint || item.feature}}</text></view>
         <view class="product-bottom split">
           <template is="money" data="{{amount:item.amount}}" />
-          <template wx:if="{{!catalogOnly}}" is="counter" data="{{id:item.id,value:cart[item.id],min:0,max:limit,label:item.name}}" />
+          <view wx:if="{{item.soldOut}}" class="sold-out">已售罄</view>
+          <template wx:elif="{{!catalogOnly}}" is="counter" data="{{id:item.id,value:cart[item.id],min:0,max:item.maxQty || limit,label:item.name}}" />
         </view>
       </view>
     </view>
@@ -48,16 +49,17 @@
           <template is="money" data="{{amount:selected.amount}}" />
         </view>
         <view class="split">
-          <view class="product-spec">{{selected.spec}}<text class="spec-gap">·</text>{{selected.feature}}</view>
+          <view class="product-spec">{{selected.spec}}{{selected.feature ? ' · ' + selected.feature : ''}}</view>
           <button class="blue label share-product" open-type="share" hover-class="pressed">分享商品</button>
         </view>
         <view class="sheet-text product-description">{{selected.description}}</view>
       </scroll-view>
-      <view wx:if="{{!catalogOnly}}" class="split quantity-line divider-top">
-        <text class="strong">购买数量</text>
-        <template is="counter" data="{{id:selected.id,value:quantity,min:1,max:limit,label:selected.name}}" />
+      <view wx:if="{{!catalogOnly && !selected.soldOut}}" class="split quantity-line divider-top">
+        <view><text class="strong">购买数量</text><text class="low-count label"> {{selected.stockHint}}</text></view>
+        <template is="counter" data="{{id:selected.id,value:quantity,min:1,max:selected.maxQty || limit,label:selected.name}}" />
       </view>
-      <button wx:if="{{catalogOnly}}" class="secondary sheet-action" bindtap="closeSheet">返回商品列表</button>
+      <button wx:if="{{selected.soldOut}}" class="secondary sheet-action" bindtap="closeSheet">已售罄，看看其他商品</button>
+      <button wx:elif="{{catalogOnly}}" class="secondary sheet-action" bindtap="closeSheet">返回商品列表</button>
       <view wx:else class="row sheet-action">
         <button class="secondary fill tap" bindtap="addSelected" hover-class="squish" hover-stay-time="70">加入购物袋</button>
         <button class="primary fill tap" bindtap="buyNow" data-id="{{selected.id}}" hover-class="squish" hover-stay-time="70">立即购买</button>
@@ -77,10 +79,10 @@
           <view class="photo bag-thumb"><image src="{{item.image}}" mode="aspectFit" data-id="{{item.id}}" binderror="imageError" /></view>
           <view class="fill">
             <view class="strong bag-name">{{item.name}}</view>
-            <view class="muted bag-spec">{{item.spec}}</view>
+            <view class="muted bag-spec">{{item.spec}} <text class="low-count">{{item.soldOut ? '已售罄' : item.stockHint}}</text></view>
             <text class="strong">¥{{item.amount}}</text>
           </view>
-          <template is="counter" data="{{id:item.id,value:item.qty,min:0,max:limit,label:item.name}}" />
+          <template is="counter" data="{{id:item.id,value:item.qty,min:0,max:item.soldOut ? 0 : (item.maxQty || limit),label:item.name}}" />
         </view>
       </scroll-view>
       <view class="split sheet-action">
@@ -88,7 +90,7 @@
           <template is="money" data="{{amount:bag.subtotal}}" />
           <view wx:if="{{bag.barrels}}" class="bag-hint">桶押金另计</view>
         </view>
-        <button class="primary bag-go tap" bindtap="checkout" hover-class="squish" hover-stay-time="70">去结算</button>
+        <button class="primary bag-go tap" bindtap="checkout" hover-class="squish" hover-stay-time="70">{{bag.shortage ? '请调整数量' : '去结算'}}</button>
       </view>
     </view>
   </view>

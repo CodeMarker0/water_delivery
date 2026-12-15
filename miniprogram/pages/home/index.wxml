@@ -24,14 +24,14 @@
   <swiper class="covers" circular="{{true}}" duration="400" current="{{slide}}" bindchange="changeSlide">
     <swiper-item wx:for="{{covers}}" wx:key="id">
       <view class="scene" data-id="{{item.id}}" bindtap="inspect" style="background:{{item.color}};top:{{inset}}px">
-        <image wx:if="{{inset > 0}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
-        <image class="scene-image" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
+        <image wx:if="{{inset > 0 && !item.custom}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
+        <image class="scene-image {{item.custom ? 'custom-cover' : ''}}" src="{{item.image}}" mode="{{item.custom ? 'aspectFit' : 'aspectFill'}}" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
         <view class="cover-copy">
           <view class="cover-title">{{item.title}}</view>
           <view class="cover-sub">{{item.sub}}</view>
           <button class="row order-now tap" data-id="{{item.id}}" catchtap="buyNow" hover-class="squish" hover-stay-time="70">
             <text class="order-now-price">¥{{item.amount}}</text>
-            <text>{{catalogOnly ? '查看详情' : '立即订购'}}</text>
+            <text>{{item.soldOut ? '已售罄' : (catalogOnly ? '查看详情' : '立即订购')}}</text>
           </button>
         </view>
       </view>

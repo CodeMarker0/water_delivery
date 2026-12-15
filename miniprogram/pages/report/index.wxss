@@ -1,0 +1,21 @@
+@import "../../ui/management.wxss";
+.hero { padding: 30rpx 34rpx 5rpx; }
+.big { font-size: 80rpx; line-height: 1.15; font-weight: 650; letter-spacing: -2rpx; margin: 12rpx 0 9rpx; word-break: break-all; }
+.chart { margin-top: 26rpx; padding-top: 18rpx; }
+.choices button { font-size: 25rpx; padding: 12rpx 6rpx 12rpx 20rpx; }
+.chart-label { font-size: 25rpx; font-weight: 550; }
+.plot { height: 210rpx; border-bottom: 1rpx solid #e8eaf0; background: linear-gradient(to bottom,transparent 49.5%,#f1f2f6 49.5%,#f1f2f6 50%,transparent 50%); display: flex; align-items: end; margin: 16rpx 0; }
+.column { height: 100%; flex: 1; display: flex; align-items: flex-end; justify-content: center; }
+.bar { width: 65%; max-width: 50rpx; min-width: 2rpx; background: #acd2fd; border-radius: 7rpx 7rpx 0 0; }
+.bar.zero { min-height: 4rpx; background: #d5dae1; }
+.bar.focus { background: #087af6; }
+.axis { font-size: 22rpx; }
+.metrics { margin-top: 31rpx; padding: 22rpx 0 11rpx; display: flex; flex-wrap: wrap; }
+.metric { width: 33.3%; padding: 11rpx 0; }
+.metric-number { font-size: 36rpx; font-weight: 620; }
+.cell { font-size: 28rpx; min-height: 95rpx; }
+.rank { padding: 25rpx 0; }
+.rank-number { width: 57rpx; font-size: 31rpx; color: #767d89; font-weight: 550; }
+.rank:first-child .rank-number { color: var(--blue); }
+.right { text-align: right; margin-left: 20rpx; }
+.updating { opacity: .65; }

@@ -54,10 +54,31 @@ function imageFor(id) {
   return known ? known.image : '/assets/icons/water-active.png'
 }
 
-function applyProducts(rows, policy, base = '') {
+function productPhoto(p, base, origin, storage) {
+  if (origin && /^[a-f0-9]{64}$/.test(p.imageKey || '')) {
+    return origin + '/api/v1/' + (storage === 'database' ? 'catalog-images/' : 'product-images/') + p.imageKey + '.jpg'
+  }
+  return base && previewProducts.some(row => row.id === p.id)
+    ? base + '/products/' + p.id + '.jpg' : imageFor(p.id)
+}
+
+function limitFor(id) {
+  const p = product(id)
+  return p && Number.isInteger(p.stock) ? Math.min(rules.quantityLimit, p.stock) : rules.quantityLimit
+}
+
+function stockMessage(p) {
+  return p.stock === 0 ? '该商品已售罄' : '库存仅剩 ' + p.stock + ' ' + p.unit
+}
+
+function applyProducts(rows, policy, base = '', origin = '', storage = '') {
+  for (const key of Object.keys(previewRules)) {
+    if (Number.isInteger(policy[key])) rules[key] = policy[key]
+  }
   const fresh = rows.map(p => ({
-    ...p, image: base && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.id)
-      ? base + '/products/' + p.id + '.jpg' : imageFor(p.id), amount: money(p.price)
+    ...p, image: productPhoto(p, base, origin, storage), amount: money(p.price), soldOut: p.stock === 0,
+    stockHint: p.stock > 0 && p.stock <= 5 ? '仅剩 ' + p.stock + ' ' + p.unit : '',
+    maxQty: Number.isInteger(p.stock) ? Math.min(p.stock, rules.quantityLimit) : rules.quantityLimit
   }))
   const nextCovers = previewCovers.filter(c => fresh.some(p => p.id === c.id))
     .map(c => {
@@ -65,20 +86,19 @@ function applyProducts(rows, policy, base = '') {
       const original = previewProducts.find(p => p.id === c.id)
       const unchanged = item.name === original.name && item.spec === original.spec
       return { ...c, title: unchanged ? c.title : item.name, sub: unchanged ? c.sub : item.spec,
-        image: base ? base + '/covers/' + c.id + '.jpg' : c.image, amount: item.amount }
+        image: item.imageKey ? item.image : (base ? base + '/covers/' + c.id + '.jpg' : c.image),
+        custom: !!item.imageKey, soldOut: item.soldOut, amount: item.amount }
     })
   products.splice(0, products.length, ...fresh)
   covers.splice(0, covers.length, ...nextCovers)
-  for (const key of Object.keys(previewRules)) {
-    if (Number.isInteger(policy[key])) rules[key] = policy[key]
-  }
 }
 
 function useBundledImage(id, cover) {
   const current = cover ? covers.find(c => c.id === id) : product(id)
-  if (!current || !current.image.startsWith('https://')) return false
+  if (!current || !/^https?:/.test(current.image)) return false
   const bundled = cover && previewCovers.find(c => c.id === id)
   current.image = bundled ? bundled.image : imageFor(id)
+  if (cover) current.custom = false
   return true
 }
 
@@ -95,7 +115,8 @@ function product(id) {
 function step(items, id, delta) {
   if (!product(id) || !Number.isInteger(delta)) return items
   const next = { ...items }
-  const quantity = Math.min(rules.quantityLimit, (items[id] || 0) + delta)
+  const target = (items[id] || 0) + delta
+  const quantity = delta > 0 ? Math.min(limitFor(id), target) : target
   if (quantity > 0) next[id] = quantity
   else delete next[id]
   return next
@@ -105,10 +126,14 @@ function summarize(items, returned) {
   let count = 0
   let subtotal = 0
   let barrels = 0
+  let shortage = ''
   const lines = []
   for (const item of products) {
     const qty = items[item.id]
     if (!Number.isInteger(qty) || qty <= 0 || qty > rules.quantityLimit) continue
+    if (Number.isInteger(item.stock) && qty > item.stock && !shortage) {
+      shortage = item.name + (item.stock ? ' 仅剩 ' + item.stock + ' ' + item.unit : ' 已售罄')
+    }
     count += qty
     subtotal += item.price * qty
     if (item.returnable) barrels += qty
@@ -117,7 +142,7 @@ function summarize(items, returned) {
   const returns = returned === undefined ? barrels : Math.max(0, Math.min(barrels, Math.floor(returned) || 0))
   const deposit = (barrels - returns) * rules.depositPerBarrel
   return {
-    lines, count, barrels, returns, subtotal: money(subtotal), deposit: money(deposit),
+    lines, count, barrels, returns, ...(shortage ? { shortage } : {}), subtotal: money(subtotal), deposit: money(deposit),
     total: money(subtotal + deposit)
   }
 }
@@ -137,6 +162,7 @@ function matches(word) {
 }
 
 module.exports = {
+  productPhoto, limitFor, stockMessage,
   categories, products, product, covers, step, summarize, matches, money, imageFor, applyProducts, resetProducts, useBundledImage,
   get limit() { return rules.quantityLimit },
   get depositAmount() { return money(rules.depositPerBarrel) }

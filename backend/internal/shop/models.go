@@ -47,17 +47,20 @@ type Address struct {
 
 // Integer prices are always fen, including totals and container deposits.
 type Product struct {
-	ID          string `json:"id" gorm:"primaryKey;size:32"`
-	Name        string `json:"name" gorm:"size:96;not null"`
-	Category    string `json:"category" gorm:"size:32;not null"`
-	Unit        string `json:"unit" gorm:"size:8;not null"`
-	Spec        string `json:"spec" gorm:"size:64;not null"`
-	Feature     string `json:"feature" gorm:"size:64;not null"`
-	Description string `json:"description" gorm:"size:512;not null"`
-	Price       int64  `json:"price" gorm:"not null"`
-	Returnable  bool   `json:"returnable" gorm:"not null"`
-	Position    int    `json:"position" gorm:"not null"`
-	Active      bool   `json:"active" gorm:"not null"`
+	ID           string  `json:"id" gorm:"primaryKey;size:32"`
+	Name         string  `json:"name" gorm:"size:96;not null"`
+	Category     string  `json:"category" gorm:"size:32;not null"`
+	Unit         string  `json:"unit" gorm:"size:8;not null"`
+	Spec         string  `json:"spec" gorm:"size:64;not null"`
+	Feature      string  `json:"feature" gorm:"size:64;not null"`
+	Description  string  `json:"description" gorm:"size:512;not null"`
+	Price        int64   `json:"price" gorm:"not null"`
+	Returnable   bool    `json:"returnable" gorm:"not null"`
+	Position     int     `json:"position" gorm:"not null"`
+	Active       bool    `json:"active" gorm:"not null"`
+	ImageKey     *string `json:"imageKey,omitempty" gorm:"-"`
+	Stock        *int64  `json:"stock,omitempty" gorm:"-"`
+	StockVersion uint64  `json:"stockVersion,omitempty" gorm:"-"`
 }
 
 type Amounts struct {

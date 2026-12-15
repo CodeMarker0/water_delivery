@@ -28,7 +28,7 @@ func registerDesk(router *gin.Engine) {
 			route = "/merchant/"
 		}
 		router.GET(route, func(c *gin.Context) {
-			c.Header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+			c.Header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 			c.Header("Referrer-Policy", "no-referrer")
 			c.Data(http.StatusOK, mime, body)
 		})

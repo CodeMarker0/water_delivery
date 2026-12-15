@@ -1,0 +1,33 @@
+.manage { padding-top: 26rpx; }
+.manage .group { margin-bottom: 22rpx; }
+.manage-title { margin: 35rpx 12rpx 18rpx; font-size: 34rpx; font-weight: 650; }
+.caption { font-size: 24rpx; color: var(--gray); line-height: 1.55; }
+.segment { padding: 5rpx; background: #e7e7ec; border-radius: 21rpx; margin-bottom: 24rpx; }
+.segment button { font-size: 26rpx; height: 61rpx; border-radius: 17rpx; }
+.segment .picked { font-weight: 600; background: #fff; box-shadow: 0 2rpx 6rpx rgba(22,26,42,.10); }
+.manage .hint { padding: 0 13rpx; margin: -5rpx 0 27rpx; }
+.manage .group .cell:last-child { border-bottom: none; }
+.manage .cell + .cell { border-top: 1rpx solid var(--line); }
+.manage .cell .chevron { margin-right: -6rpx; }
+.manage .cell input, .manage-input { text-align: right; flex: 1; min-width: 0; margin-left: 26rpx; }
+.manage-empty { padding: 84rpx 25rpx; text-align: center; font-size: 27rpx; color: var(--gray); }
+.manage .secondary { margin-top: 22rpx; }
+.manage .more { padding: 24rpx; margin: auto; font-size: 27rpx; }
+.manage .retry { padding: 25rpx; font-size: 27rpx; margin: auto; }
+.warn { color: #ab5006; }
+.bad { color: #c43731; }
+.positive { color: #087555; }
+.manage-search { background: #e8e8ed; height: 78rpx; border-radius: 23rpx; margin-bottom: 24rpx; padding: 0 21rpx; }
+.manage-search input { font-size: 28rpx; }
+.manage-search image { width: 33rpx; height: 33rpx; margin-right: 13rpx; }
+.manage-search button { font-size: 26rpx; margin-left: 10rpx; padding: 14rpx; }
+.manage-search .clear { margin: 0; width: 28rpx; height: 28rpx; }
+.initial { width: 86rpx; height: 86rpx; border-radius: 50%; flex: none; background: #eef2f8; color: #45546c; font-size: 36rpx; font-weight: 550; margin-right: 21rpx; }
+.initial.owner { color: #1056bf; background: #e3efff; }
+.initial.courier { color: #16674b; background: #dff3ea; }
+.role-label { flex: none; display: inline-block; margin-left: 13rpx; font-size: 22rpx; color: var(--gray); }
+.role-label.owner { color: #1767ce; }
+.role-label.courier { color: #047458; }
+.inline-button { margin-left: 20rpx; color: #086ddd; font-size: 26rpx; background: #edf4ff; border-radius: 50rpx; padding: 15rpx 25rpx; }
+.date-range { gap: 20rpx; justify-content: center; margin: 18rpx 0 28rpx; font-size: 27rpx; }
+.date-range picker { background: #fff; border-radius: 14rpx; padding: 12rpx 22rpx; color: var(--blue); }

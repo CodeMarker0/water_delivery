@@ -206,7 +206,7 @@ func (s *Service) Entries(ctx context.Context, a Scope, p Period, category, ref 
 	}
 	if category != "" && category != "all" {
 		switch category {
-		case "orders", "funds", "team", "offers", "products":
+		case "orders", "funds", "team", "offers", "products", "inventory":
 			db = db.Where("category = ?", category)
 		default:
 			return nil, Invalid

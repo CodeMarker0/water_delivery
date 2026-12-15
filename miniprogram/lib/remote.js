@@ -52,7 +52,7 @@ function loadCatalog() {
     const version = data.assetVersion
     const base = /^https:\/\//.test(host) && /^[a-f0-9]{32}$/.test(version)
       ? host + '/assets/' + version : ''
-    catalog.applyProducts(data.products, data.rules, base)
+    catalog.applyProducts(data.products, data.rules, base, host, data.imageStorage)
     catalogHost = host
     orderingEnabled = data.orderingEnabled !== false
     if (!orderingEnabled) forgetAccount()
@@ -123,7 +123,7 @@ function receipt(data) {
     count += line.qty
     if (line.returnable) barrels += line.qty
     return {
-      ...line, image: catalog.imageFor(line.id),
+      ...line, image: (catalog.product(line.id) || {}).image || catalog.imageFor(line.id),
       amount: catalog.money(line.price), lineAmount: catalog.money(line.price * line.qty)
     }
   })

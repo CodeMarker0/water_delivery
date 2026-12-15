@@ -1,0 +1,72 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'会员详情'}}" />
+<view class="manage page-body">
+  <view wx:if="{{!ready}}" class="empty"><view>{{error || '正在查询会员…'}}</view><button wx:if="{{error}}" class="secondary" bindtap="reload">重新加载</button></view>
+  <block wx:else>
+    <view class="row person">
+      <view class="initial center {{member.role}}">{{member.initial}}</view>
+      <view class="fill">
+        <view class="row"><view class="person-name truncate">{{member.label}}</view><text class="role-label {{member.role}}">{{member.roleLabel}}{{self ? ' · 我' : ''}}</text></view>
+        <view wx:if="{{member.masked}}" class="muted label">{{member.masked}}</view>
+        <view class="row caption copy" bindtap="copyCode" hover-class="pressed">会员编号 {{member.code}}<image src="/assets/icons/copy.png" /></view>
+      </view>
+    </view>
+    <view class="group">
+      <view class="row metrics" bindtap="ledger" hover-class="pressed">
+        <view class="fill"><view class="caption">累计结清</view><view class="num digit">¥{{member.settledText}}</view></view>
+        <view class="fill"><view class="caption">当前余额</view><view class="num digit">¥{{member.balanceText}}</view></view>
+        <view class="fill"><view class="caption">优惠券</view><view class="num digit">{{member.couponCount}} 张</view></view>
+      </view>
+      <view class="cell split" bindtap="ledger" hover-class="pressed">会员流水<template is="chevron" /></view>
+      <view class="cell split" bindtap="open" data-action="remark" hover-class="pressed">
+        <text>水站备注</text><text class="fill right truncate muted">{{member.remark || '添加备注'}}</text><template is="chevron" />
+      </view>
+      <view class="cell split" wx:if="{{!self}}" data-action="role" bindtap="open" hover-class="pressed">
+        <text>水站身份</text><text class="fill right blue">{{member.roleLabel}}</text><template is="chevron" />
+      </view>
+      <view class="cell split"><view>会员优惠券</view><button class="inline-button" data-action="coupon" bindtap="open">发放优惠券</button></view>
+    </view>
+    <view class="caption hint">{{member.joinedText}} 加入 · {{member.orderCount ? '最近下单 ' + member.lastText : '尚未下单'}}</view>
+    <block wx:if="{{hasCoupons}}">
+      <view class="manage-title">可用优惠券</view>
+      <view class="group"><view class="cell split" wx:for="{{coupons}}" wx:key="id">
+        <view class="fill"><view class="truncate">{{item.title}} · {{item.threshold}}</view><view class="caption">{{item.expiry}} 到期</view></view>
+        <text class="blue strong">¥{{item.face}}</text>
+      </view></view>
+    </block>
+    <view class="manage-title">订单记录 <text class="caption">共 {{member.orderCount}} 笔</text></view>
+    <view class="group">
+      <view wx:if="{{!hasOrders}}" class="manage-empty">暂无订单</view>
+      <view class="cell split history" wx:for="{{orders}}" wx:key="id" data-id="{{item.id}}" bindtap="copyOrder" hover-class="pressed">
+        <view class="fill"><view class="label">{{item.time}}</view><view class="caption">{{item.id}}</view></view>
+        <view class="right"><view class="strong digit">¥{{item.amount}}</view><view class="caption">{{item.status}}</view></view>
+      </view>
+    </view>
+    <view wx:if="{{hasOrders}}" class="caption hint">显示最近 15 笔，点按订单可复制单号。</view>
+    <button wx:if="{{!self && member.role === 'customer'}}" class="danger {{member.blocked ? 'blue' : ''}}" bindtap="restrict" disabled="{{busy}}">{{member.blocked ? '恢复下单' : '限制该会员下单'}}</button>
+  </block>
+</view>
+<view class="sheet-root" wx:if="{{sheet}}">
+  <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop"></view>
+  <view class="sheet" style="{{sheetStyle}}">
+    <template is="sheet-head" data="{{title:sheetTitle}}" />
+    <view class="caption context">{{member.label}}　{{member.code}}</view>
+    <block wx:if="{{sheet === 'role'}}">
+      <view class="segment row"><button wx:for="{{roles}}" wx:key="id" class="fill {{fields.role === item.id ? 'picked' : ''}}" data-id="{{item.id}}" bindtap="role">{{item.name}}</button></view>
+      <view wx:if="{{fields.role !== 'customer'}}" class="cell">工作台称呼<input class="manage-input" value="{{fields.name}}" data-field="name" maxlength="24" bindinput="input" placeholder="输入称呼" /></view>
+      <view wx:if="{{sensitive}}" class="cell">核对编号<input class="manage-input" maxlength="12" value="{{fields.confirmCode}}" data-field="confirmCode" bindinput="input" placeholder="输入完整会员编号" /></view>
+      <view class="caption note">{{fields.role === 'owner' ? '老板可查看经营流水、管理会员和其他员工。请先核对本人身份。' : (fields.role === 'customer' ? '仅保留个人订水功能。撤销前需要先改派进行中的配送。' : '送水工可以接单、指派和完成配送，看不到水站经营数据。')}}</view>
+    </block>
+    <view wx:elif="{{sheet === 'remark'}}">
+      <textarea value="{{fields.remark}}" data-field="remark" maxlength="80" bindinput="input" placeholder="记录内部服务备注，仅老板可见" />
+    </view>
+    <view wx:elif="{{sheet === 'coupon'}}">
+      <view class="cell">券名<input class="manage-input" value="{{fields.title}}" maxlength="28" data-field="title" bindinput="input" /></view>
+      <view class="cell">面值（元）<input class="manage-input" type="digit" value="{{fields.amount}}" placeholder="0.00" data-field="amount" bindinput="input" /></view>
+      <view class="cell">使用门槛（元）<input class="manage-input" type="digit" value="{{fields.minimum}}" placeholder="0 为无门槛" data-field="minimum" bindinput="input" /></view>
+      <view class="cell">有效期（天）<input class="manage-input" type="number" value="{{fields.days}}" maxlength="3" data-field="days" bindinput="input" /></view>
+    </view>
+    <button class="primary sheet-action" bindtap="save" loading="{{busy}}" disabled="{{busy}}">{{sheet === 'coupon' ? '确认发券' : '保存'}}</button>
+  </view>
+</view>

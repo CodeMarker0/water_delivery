@@ -1,0 +1,72 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'经营详情'}}" />
+<view class="page-body manage">
+  <view class="segment row">
+    <button class="fill {{tab === item.id ? 'picked' : ''}}" wx:for="{{ranges}}" wx:key="id" data-id="{{item.id}}" bindtap="range">{{item.label}}</button>
+  </view>
+  <view class="row date-range" wx:if="{{tab === 'custom'}}">
+    <picker mode="date" data-key="from" value="{{from}}" end="{{to}}" bindchange="date">{{from}}</picker>
+    <text class="muted">至</text>
+    <picker mode="date" data-key="to" value="{{to}}" start="{{from}}" end="{{today}}" bindchange="date">{{to}}</picker>
+  </view>
+  <view wx:if="{{!ready}}" class="empty"><view>{{error || '正在汇总经营数据…'}}</view><button class="secondary" wx:if="{{error}}" bindtap="load">重新加载</button></view>
+  <view wx:else class="{{loading ? 'updating' : ''}}">
+    <view class="group hero">
+      <view class="split">
+        <text class="label muted">结清金额（元）</text><button class="label blue" data-category="funds" bindtap="ledger">查看流水</button>
+      </view>
+      <view class="big digit">{{sales}}</view>
+      <view class="caption">结清 {{count}} 单　平均每单 {{average}}</view>
+      <view wx:if="{{showChart}}" class="chart divider-top">
+        <view class="split">
+          <view class="chart-label digit">{{focus}}</view>
+          <view class="row choices"><button class="{{metric === 'sales' ? 'blue' : 'muted'}}" bindtap="metric" data-id="sales">金额</button><button class="{{metric === 'orders' ? 'blue' : 'muted'}}" bindtap="metric" data-id="orders">订单</button></view>
+        </view>
+        <view class="plot">
+          <view class="column" wx:for="{{bars}}" wx:key="date" bindtap="inspect" data-index="{{index}}" aria-label="{{item.date}}">
+            <view class="bar {{item.active ? 'focus' : ''}} {{!item.height ? 'zero' : ''}}" style="height:{{item.height}}%"></view>
+          </view>
+        </view>
+        <view class="split caption axis"><text>{{fromShown}}</text><text>{{toShown}}</text></view>
+      </view>
+      <view class="metrics divider-top">
+        <view class="metric" wx:for="{{metrics}}" wx:key="title"><view class="caption">{{item.title}}</view><view class="metric-number digit">{{item.value}}</view></view>
+      </view>
+    </view>
+    <view class="caption hint">下单和取消按下单日统计，配送按送达日，结清金额按结清日。</view>
+    <view class="manage-title">结清明细</view>
+    <view class="group">
+      <view class="cell split" wx:for="{{amounts}}" wx:key="title"><text>{{item.title}}</text><text class="strong digit">{{item.value}}</text></view>
+    </view>
+    <view class="caption hint">结清金额为券后商品金额与押金之和，可由余额和到付两种方式支付。</view>
+    <view class="split manage-title"><text>资金流水</text><button class="blue label" bindtap="ledger" data-category="funds">逐笔查看</button></view>
+    <view class="group">
+      <view class="cell split" wx:for="{{funds}}" wx:key="title"><text>{{item.title}}</text><text class="strong digit">{{item.value}}</text></view>
+    </view>
+    <view class="caption hint">流水按实际发生日统计。充值到账和订单结清分别记账。</view>
+    <view class="manage-title">商品销量</view>
+    <view class="group">
+      <view class="manage-empty" wx:if="{{!hasProducts}}">该时段没有已结清商品</view>
+      <view class="cell rank" wx:for="{{products}}" wx:key="rank">
+        <text class="rank-number">{{item.rank}}</text><view class="fill"><view class="strong truncate">{{item.name}}</view><view class="caption">{{item.spec}}</view></view>
+        <view class="right"><view class="strong">{{item.quantity}} 件</view><view class="caption">¥{{item.gross}}</view></view>
+      </view>
+    </view>
+    <view class="caption hint" wx:if="{{hasProducts}}">按已结清件数展示前 20 款，金额为用券前商品小计。</view>
+    <view class="manage-title">配送表现</view>
+    <view class="group">
+      <view class="manage-empty" wx:if="{{!hasCouriers}}">该时段没有送达记录</view>
+      <view class="cell rank" wx:for="{{couriers}}" wx:key="rank">
+        <text class="rank-number">{{item.rank}}</text><text class="fill truncate strong">{{item.label}}</text>
+        <view class="right"><view>{{item.orders}} 单 · {{item.units}} 件</view><view class="caption">回收 {{item.returned}} 个空桶</view></view>
+      </view>
+    </view>
+    <view class="manage-title">当前水站</view>
+    <view class="group">
+      <view class="cell split">待接单<text class="strong">{{pending}} 单</text></view>
+      <view class="cell split">待收款<text class="strong digit">¥{{outstanding}}</text></view>
+      <view class="cell split">会员总余额<text class="strong digit">¥{{balance}}</text></view>
+    </view>
+    <view class="caption hint">当前数据不随所选时段变化。</view>
+  </view>
+</view>

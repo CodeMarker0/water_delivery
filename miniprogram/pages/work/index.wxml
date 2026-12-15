@@ -6,16 +6,27 @@
   <view wx:elif="{{!ready && !error}}" class="empty muted">正在同步订单…</view>
   <view wx:if="{{error}}" class="split group error"><text class="label">{{error}}</text><button class="blue" bindtap="reload">重试</button></view>
   <block wx:if="{{ready && !forbidden}}">
-    <view class="split intro">
+    <view class="split intro {{owner ? 'owner' : ''}}">
       <view class="fill"><view class="station-name truncate">{{member.name}}</view><text class="label muted">{{owner ? '老板' : '送水工'}} · {{refreshed}} 更新</text></view>
-      <button class="goods-link" wx:if="{{owner}}" bindtap="goods" hover-class="pressed">商品管理</button>
-      <button class="blue" wx:else bindtap="home">返回订水</button>
+      <button class="blue" bindtap="home">返回订水</button>
     </view>
-    <view class="group row summary" wx:if="{{owner && summary}}">
-      <view class="fill"><text>今日订单</text><view class="num">{{summary.orders}}</view></view>
-      <view class="fill"><text>今日到付收款</text><view class="num">¥{{summary.collected}}</view></view>
-      <view class="fill"><text>待收款</text><view class="num">¥{{summary.outstanding}}</view></view>
-    </view>
+    <block wx:if="{{owner && summary}}">
+      <view class="group overview" bindtap="manage" data-page="report" hover-class="pressed">
+        <view class="split label"><text class="muted">今日结清金额（元）</text><view class="row blue">经营详情<template is="chevron" /></view></view>
+        <view class="figure digit">{{summary.sales}}<text class="label muted">已结清 {{summary.settled}} 单</text></view>
+        <view class="row summary divider-top">
+          <view class="fill"><text>今日订单</text><view class="num digit">{{summary.orders}}</view></view>
+          <view class="fill"><text>今日到付收款</text><view class="num digit">¥{{summary.collected}}</view></view>
+          <view class="fill"><text>待收款</text><view class="num digit">¥{{summary.outstanding}}</view></view>
+        </view>
+      </view>
+      <view class="group shortcuts row">
+        <button class="fill" data-page="goods" bindtap="manage" hover-class="pressed"><view class="shortcut center sky"><image src="/assets/icons/bag.png" /></view>商品管理</button>
+        <button class="fill" data-page="inventory" bindtap="manage" hover-class="pressed"><view class="shortcut center mint"><view class="box-mark"></view></view>库存管理</button>
+        <button class="fill" data-page="members" bindtap="manage" hover-class="pressed"><view class="shortcut center violet"><image src="/assets/icons/person.png" /></view>会员管理</button>
+        <button class="fill" data-page="ledger" bindtap="manage" hover-class="pressed"><view class="shortcut center sand"><image src="/assets/icons/receipt-black.png" /></view>经营流水</button>
+      </view>
+    </block>
     <view class="split remind">
       <view class="fill">
         <view class="label strong">{{templateId ? '微信接单提醒' : '工作台自动刷新'}}</view>
@@ -26,7 +37,7 @@
       <button class="label blue" wx:else bindtap="reload">刷新</button>
     </view>
     <view class="tabs row" style="top:{{nav.total}}px">
-      <button class="fill {{filter === item.id ? 'active' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.label}}</button>
+      <button class="fill {{filter === item.id ? 'active' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.label}}{{owner && item.id === 'pending' && summary.pending ? ' ' + summary.pending : ''}}</button>
     </view>
     <view wx:if="{{emptyOrders}}" class="empty"><view class="empty-title">暂无相关订单</view><view class="label muted">下拉可刷新</view></view>
     <view class="group job" wx:for="{{rows}}" wx:for-item="order" wx:key="id">

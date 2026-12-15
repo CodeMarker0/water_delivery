@@ -1,0 +1,11 @@
+@import "../../ui/management.wxss";
+.filter { margin: 12rpx 12rpx 23rpx; }
+.filter .strong { font-size: 34rpx; }
+.filter image { width: 27rpx; height: 27rpx; margin-left: 10rpx; }
+.date-range { justify-content: space-between; }
+.date-range picker { min-width: 42%; text-align: center; }
+.row-entry { padding: 28rpx 0; }
+.row-entry .caption { margin-top: 4rpx; }
+.row-entry .note { font-size: 26rpx; margin: 12rpx 0 6rpx; color: #484d59; }
+.ref { font-size: 22rpx; word-break: break-all; }
+.loading { padding: 35rpx 0; font-size: 26rpx; }

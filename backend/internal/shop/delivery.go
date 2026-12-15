@@ -168,6 +168,9 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 		}
 		if o.State == "cancelled" || o.State == "done" {
 			if o.State == "cancelled" {
+				if err = releaseStock(tx, o, a, ms); err != nil {
+					return err
+				}
 				if err = refund(tx, o, &customer, x, a, ms); err != nil {
 					return err
 				}

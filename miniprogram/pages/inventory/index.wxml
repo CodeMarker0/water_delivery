@@ -1,0 +1,60 @@
+<page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'库存管理'}}" />
+<view class="manage page-body">
+  <view class="empty" wx:if="{{!ready}}">
+    <view class="empty-title">{{error || '正在同步库存…'}}</view>
+    <button wx:if="{{error}}" class="secondary" bindtap="reload">重新加载</button>
+  </view>
+  <block wx:else>
+    <view class="group">
+      <view class="cell split"><text class="strong">开启库存管理</text><switch color="#087af6" checked="{{enabled}}" disabled="{{busy}}" bindchange="toggle" /></view>
+      <view class="row counters cell">
+        <view class="fill"><view class="caption">已设置</view><view class="value digit">{{tracked}}</view></view>
+        <view class="fill"><view class="caption">库存紧张</view><view class="value digit {{low ? 'warn' : ''}}">{{low}}</view></view>
+        <view class="fill"><view class="caption">零库存</view><view class="value digit {{soldOut ? 'bad' : ''}}">{{soldOut}}</view></view>
+      </view>
+    </view>
+    <view class="caption hint">{{enabled ? '下单即扣减，取消自动返还。未设库存的商品不限量。' : '当前不限量销售。可先录入库存，开启后才按数量销售。'}}</view>
+    <view class="segment row">
+      <button class="fill {{filter === item.id ? 'picked' : ''}}" wx:for="{{filters}}" wx:key="id" bindtap="filter" data-id="{{item.id}}">{{item.id === 'empty' && !enabled ? '零库存' : item.title}}</button>
+    </view>
+    <view class="group">
+      <view wx:if="{{empty}}" class="manage-empty">暂无符合条件的商品</view>
+      <view class="cell row sku" wx:for="{{rows}}" wx:key="id" data-id="{{item.id}}" bindtap="edit" hover-class="pressed">
+        <view class="photo stock-thumb"><image mode="aspectFit" data-id="{{item.id}}" src="{{item.image}}" binderror="fallback" /></view>
+        <view class="fill"><view class="strong truncate">{{item.name}}</view><view class="caption">{{item.spec}}{{item.active ? '' : ' · 已下架'}}</view></view>
+        <view class="quantity digit {{item.soldOut ? 'bad' : (item.low ? 'warn' : '')}}">{{item.tracked ? item.stock + ' ' + item.unit : '不限量'}}</view>
+        <template is="chevron" />
+      </view>
+    </view>
+    <view class="caption hint">点击商品盘点、补货或查看记录。剩余 1 至 5 件时显示库存紧张。</view>
+  </block>
+</view>
+<view class="sheet-root" wx:if="{{sheet}}">
+  <view class="sheet-shade" catchtap="dismiss" catchtouchmove="noop"></view>
+  <view class="sheet" style="{{sheetStyle}}">
+    <template is="sheet-head" data="{{title:'调整库存'}}" />
+    <view class="split stock-name"><view class="fill strong truncate">{{target.name}}</view><text class="label muted">{{target.tracked ? '现有 ' + target.stock + ' ' + target.unit : '不限量'}}</text></view>
+    <view class="segment row">
+      <button class="fill {{mode === item.id ? 'picked' : ''}}" wx:for="{{modes}}" wx:key="id" bindtap="mode" data-id="{{item.id}}" disabled="{{item.id === 'add' && !target.tracked}}">{{item.title}}</button>
+    </view>
+    <view wx:if="{{mode !== 'unlimited'}}" class="qty-input split">
+      <text>{{mode === 'add' ? '补货数量' : '实际库存'}}</text>
+      <input class="manage-input digit" type="number" maxlength="8" value="{{quantity}}" placeholder="请输入数量" bindinput="input" />
+      <text class="muted">{{target.unit}}</text>
+    </view>
+    <view wx:else class="caption">不限量商品不会再因库存不足而停止销售。</view>
+    <view class="manage-title">库存变动</view>
+    <scroll-view scroll-y="{{true}}" class="history">
+      <view wx:for="{{movements}}" wx:key="id" class="cell split">
+        <view class="fill"><view>{{item.label}} · {{item.operator}}</view><view class="caption">{{item.when}}</view><view wx:if="{{item.reference}}" class="caption">{{item.reference}}</view></view>
+        <view class="amount digit"><view class="strong">{{item.change}}</view><view class="caption" wx:if="{{item.tracked}}">余 {{item.afterQty}} {{target.unit}}</view></view>
+      </view>
+      <button wx:if="{{historyError}}" class="blue label" bindtap="history">重新加载明细</button>
+      <view wx:elif="{{!loaded || noHistory}}" class="caption">{{loaded ? '暂无库存变动' : '正在加载…'}}</view>
+      <button wx:elif="{{more}}" class="blue label" data-more="1" bindtap="history">加载更多</button>
+    </scroll-view>
+    <button class="primary sheet-action" bindtap="save" loading="{{busy}}" disabled="{{busy}}">保存库存</button>
+  </view>
+</view>

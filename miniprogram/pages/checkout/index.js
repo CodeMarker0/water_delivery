@@ -97,7 +97,7 @@ Page({
     const { id } = event.currentTarget.dataset
     const { bill } = this.data
     const line = bill.lines.find(item => item.id === id)
-    if (!line || !line.image.startsWith('https://')) return
+    if (!line || !/^https?:/.test(line.image)) return
     const lines = bill.lines.map(item => item === line ? { ...item, image: catalog.imageFor(id) } : item)
     this.setData({ bill: { ...bill, lines } })
   },
@@ -114,6 +114,7 @@ Page({
     }
     const qty = items[id] + amount
     if (qty < 1 || qty > this.data.limit) return
+    if (amount > 0 && qty > catalog.limitFor(id)) return ui.toast(catalog.stockMessage(product(id)))
     const updated = step(items, id, amount)
     const next = this.calculate(updated)
     if (this.data.couponId && !next.couponId) ui.toast('未达到门槛，已取消用券')
@@ -145,6 +146,7 @@ Page({
   async submit() {
     const { sending, address, items, slot, bill, note, fromCart, online, loading, error } = this.data
     if (sending || loading || error || !bill.count || bill.needsQuote) return
+    if (bill.shortage) return ui.toast(bill.shortage)
     if (!address) return this.chooseAddress()
     if (!online && !findSlot(deliveryDays(), slot.id)) {
       ui.toast('请重新选择可用时段')

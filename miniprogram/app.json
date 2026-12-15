@@ -10,7 +10,12 @@
     "pages/detail/index",
     "pages/wallet/index",
     "pages/work/index",
-    "pages/goods/index"
+    "pages/goods/index",
+    "pages/inventory/index",
+    "pages/members/index",
+    "pages/member/index",
+    "pages/report/index",
+    "pages/ledger/index"
   ],
   "window": {
     "navigationStyle": "custom",

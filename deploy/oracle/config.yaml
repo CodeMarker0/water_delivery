@@ -20,5 +20,8 @@ redis:
   db: 5
 auth:
   mode: catalog
+  first_user_admin: true
+storage:
+  product_image_dir: /srv/water-delivery/media/products
 log:
   level: info
