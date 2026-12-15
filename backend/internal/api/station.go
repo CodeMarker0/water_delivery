@@ -23,6 +23,10 @@ func (a *API) registerStation(g *gin.RouterGroup) {
 		}
 		c.Next()
 	})
+	owner.POST("/web/inspect", a.inspectApproval)
+	owner.POST("/web/decide", a.decideApproval)
+	owner.GET("/security/events", a.securityEvents)
+	owner.POST("/orders/:id/approve", a.change("approve"))
 	owner.PUT("/team", a.authorize)
 	owner.GET("/products", a.products)
 	owner.POST("/products", a.saveProduct)
@@ -33,6 +37,9 @@ func (a *API) registerStation(g *gin.RouterGroup) {
 	owner.GET("/inventory/:id/history", a.stockHistory)
 	owner.POST("/product-images", a.uploadImage)
 	owner.GET("/members", a.members)
+	owner.POST("/members/search", a.members)
+	owner.POST("/entries/search", a.entries)
+	owner.POST("/recharges/search", a.recharges)
 	owner.GET("/members/:code", a.memberDetail)
 	owner.PUT("/members/:code", a.manageMember)
 	owner.GET("/report", a.report)
@@ -48,6 +55,10 @@ func (a *API) staff(c *gin.Context) {
 	actor, err := a.shop.Staff(c.Request.Context(), scope(c).CustomerID)
 	if err != nil {
 		fail(c, err)
+		return
+	}
+	if actor.AccessVersion != scope(c).AccessVersion {
+		reject(c, 401, "session_rotated", "权限已更新，请重新登录")
 		return
 	}
 	c.Set("scope", actor)
@@ -222,7 +233,11 @@ func (a *API) entries(c *gin.Context) {
 		fail(c, shop.Invalid)
 		return
 	}
-	rows, err := a.shop.Entries(c.Request.Context(), scope(c), p, c.Query("category"), c.Query("ref"), offset, limit)
+	ref, ok := filterText(c, "ref")
+	if !ok {
+		return
+	}
+	rows, err := a.shop.Entries(c.Request.Context(), scope(c), p, c.Query("category"), ref, offset, limit)
 	if err != nil {
 		fail(c, err)
 		return
@@ -242,7 +257,11 @@ func (a *API) recharges(c *gin.Context) {
 		fail(c, shop.Invalid)
 		return
 	}
-	rows, err := a.shop.Recharges(c.Request.Context(), scope(c), p, c.Query("ref"), offset, limit)
+	ref, ok := filterText(c, "ref")
+	if !ok {
+		return
+	}
+	rows, err := a.shop.Recharges(c.Request.Context(), scope(c), p, ref, offset, limit)
 	if err != nil {
 		fail(c, err)
 		return

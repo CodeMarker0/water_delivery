@@ -18,7 +18,7 @@ import (
 func TestChunkedImageAndStaticMigration(t *testing.T) {
 	s := setup(t)
 	owner := s.login(t).Token
-	s.grant(t, owner, "owner", "负责人")
+	s.grant(t, &owner, "owner", "负责人")
 	var b bytes.Buffer
 	photo := image.NewRGBA(image.Rect(0, 0, 64, 64))
 	unique := secret()

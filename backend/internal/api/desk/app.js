@@ -2,10 +2,11 @@
 
 const $ = selector => document.querySelector(selector)
 const $$ = selector => [...document.querySelectorAll(selector)]
-const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品管理', team: '会员管理', ledger: '经营流水', offers: '储值与优惠' }
-const states = { pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
+const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品管理', team: '会员管理', ledger: '经营流水', offers: '储值与优惠', security: '安全记录' }
+const states = { review: '待核实', pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
 const kinds = {
+  suspend:'紧急停用', resume:'恢复权限', revoke:'退出所有设备', approve:'核实通过',
   inventory: '库存开关', stock: '调整库存', member: '会员管理',
   place: '下单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货', cancel: '取消',
   collect: '到付收款', sale: '订单结清', spend: '余额抵扣', refund: '余额退回', recharge: '微信充值',
@@ -38,6 +39,11 @@ function flash(text) {
 }
 function errorMessage(err) { return err instanceof TypeError ? '连接失败，请检查水站服务' : err.message }
 function logout() {
+  cancelApproval()
+  signedCode=''
+  $('#signed-name').textContent = '水站管理员'
+  $('#signed-type').textContent = ''
+  $('#audit').replaceChildren()
   generation++
   token = ''
   busy = false
@@ -53,23 +59,29 @@ function logout() {
   $('#gate').hidden = false
   $('#notify').textContent = '开启浏览器新单提醒'
   document.title = '清屿送水 · 水站管理'
-  $('#credential').focus()
+  showSignIn()
 }
-async function request(path, method = 'GET', data, key) {
+async function request(path, method = 'GET', data, key, proof) {
   if (!token) throw Error('请登录')
   const auth = token
   const binary = data instanceof ArrayBuffer
   const res = await fetch('/api/v1/merchant' + path, {
     method, cache: 'no-store', redirect: 'error',
-    headers: { Authorization: 'Bearer ' + auth, ...(data ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' } : {}),
+    headers: { Authorization: 'Bearer ' + auth, ...(Date.now()-lastActive < 12500 ? {'X-Desk-Active':'1'} : {}), ...(proof ? {'X-Desk-Approval':proof} : {}), ...(data ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}) },
     body: binary ? data : (data ? JSON.stringify(data) : undefined)
   })
   if (auth !== token) throw Error('会话已结束')
-  if (res.status === 401) { logout(); throw Error('管理密钥无效，请核对后重试') }
+  if (res.status === 401) { logout(); throw Error('登录已失效，请重新确认') }
+  if (res.status === 428 && !proof) {
+    const grant=await confirmInWeChat(await res.json())
+    if (!token || token!==auth) throw Error('会话已结束')
+    return request(path,method,data,key,grant)
+  }
   if (res.status === 204) return null
   if (res.status === 413) throw Error('图片过大，请压缩后重新上传')
   const body = await res.json()
+  if (auth !== token) throw Error('会话已结束')
   if (!res.ok) throw Error(body.message || '请求未完成，请稍后再试')
   return body
 }
@@ -89,6 +101,8 @@ function since() {
   return '?from=' + from + '&to=' + to
 }
 function renderSummary(r) {
+  $('#reviews').hidden = !r.reviewing
+  $('#reviews').textContent = '有 ' + (r.reviewing || 0) + ' 笔订单待核实　查看订单 ›'
   const cells = [['订单结清额', currency(r.sales), r.salesCount + ' 笔 · 含押金 ' + currency(r.deposits)], ['新增订单', r.orders, '包含已取消订单'],
     ['货到收款', currency(r.collected), '按实际收款时间'], ['微信充值', currency(r.topups), '另赠 ' + currency(r.gifts)]]
   $('#metrics').innerHTML = cells.map(([label, number, note]) => `<div class="panel metric"><span>${label}</span><strong>${number}</strong><small>${note}</small></div>`).join('')
@@ -175,10 +189,14 @@ function renderDirectory(data) {
   $('#directory').innerHTML=table(['会员','身份',['最近访问','注册时间'],'订单','累计消费','余额','可用券','操作'],members.map((m,i)=>{
     const button=(key,label)=>'<button class="link" data-customer="'+i+'" data-option="'+key+'">'+label+'</button>'
     const operations=[button('note','备注'),button('coupon','发券'),button('ledger','流水')]
+    if (m.role!=='customer') {
+      if (m.code !== signedCode) operations.push(button(m.suspended?'resume':'suspend',m.suspended?'恢复权限':'紧急停用'))
+      operations.push(button('revoke','退出设备'))
+    }
     if(m.role==='customer')operations.push(button('grant','授权'),button('limit',m.blocked?'恢复下单':'限制下单'))
     return ['<b>'+esc(m.name||m.contactName||m.remark||'会员 '+m.code.slice(-4))+'</b><small>'+esc(m.code)+(m.masked?'　'+esc(m.masked):'')+'</small>'+
       (m.remark && (m.name||m.contactName)?'<small>'+esc(m.remark)+'</small>':''),
-      roles[m.role]+(m.blocked?'<small>限制下单</small>':''),fullDate(m.lastVisit)+'<small>'+fullDate(m.joined)+'</small>',
+      roles[m.role]+(m.suspended?'<small>工作台已停用</small>':'')+(m.blocked?'<small>限制下单</small>':''),fullDate(m.lastVisit)+'<small>'+fullDate(m.joined)+'</small>',
       m.orderCount,currency(m.settled),currency(m.balance),m.couponCount,operations.join('　')]
   }),'未找到相关会员')
   pager('team',data.members.length)
@@ -186,7 +204,8 @@ function renderDirectory(data) {
 function memberAction(btn,m) {
   if(!m)return
   const action=btn.dataset.option
-  if(action==='grant')return memberForm({...m,name:m.contactName,role:'courier'})
+  if (['suspend','resume','revoke'].includes(action)) return run(()=>staffControl(m,action),btn)
+  if(action==='grant')return memberForm({...m,name:m.contactName})
   if(action==='coupon'){
     navigate('offers')
     $('#coupon').elements.code.value=m.code
@@ -221,6 +240,7 @@ function orderCard(o) {
   const action = (key, name, main = false) => `<button class="${main ? 'primary' : 'control'}" data-order="${esc(o.id)}" data-action="${key}">${name}</button>`
   const buttons = []
   if (!['done','cancelled'].includes(o.state)) buttons.push(action('cancel','取消'))
+  if (o.state === 'review') buttons.push(action('approve','核实通过',true))
   if (o.state === 'pending') buttons.push(action('accept','接单',true))
   if (open || o.state === 'delivering') buttons.push(action('assign', x.courier ? '改派' : '指派配送'))
   if (open) buttons.push(action('dispatch',x.courier ? '开始配送' : '老板自送',true))
@@ -230,6 +250,7 @@ function orderCard(o) {
   return `<article class="panel order">
     <div class="row"><span class="pill ${esc(o.state)}">${o.state === 'done' && due ? '待收款' : states[o.state]}</span><b>${slot}</b></div>
     <h2>${esc(address.area)} ${esc(address.room)}</h2>
+    ${o.reviewReason ? '<div class="review-note">'+esc(o.reviewReason)+' · 请先联系顾客核实</div>' : ''}
     <p>${esc(address.name)}　${esc(address.phone)}</p>
     ${o.note ? '<p class="note">备注　' + esc(o.note) + '</p>' : ''}
     <ul>${items}</ul>
@@ -350,8 +371,9 @@ async function refresh(silent=false) {
       overview:()=>request('/report'+since()),
       orders:()=>request('/orders?state='+state+'&limit=21&offset='+offset),
       goods:()=>request('/products'),
-      team:()=>Promise.all([request('/team'), request('/members?'+new URLSearchParams({...memberQuery,offset,limit:21}))]),
-      ledger:()=>request((filter.category==='recharges'?'/recharges?':'/entries?')+new URLSearchParams({...filter,offset,limit:21})),
+      team:()=>Promise.all([request('/team'), readFiltered('/members',memberQuery,'q')]),
+      security:()=>request('/security/events?offset='+offset+'&limit=21'),
+      ledger:()=>readFiltered(filter.category==='recharges'?'/recharges':'/entries',filter,'ref'),
       offers:()=>request('/offers')
     }
     const [batch,result]=await Promise.all([pending, silent && !['overview','orders'].includes(view) ? null : load[view]()])
@@ -362,6 +384,7 @@ async function refresh(silent=false) {
       if (view==='orders') renderOrders(result,false)
       if (view==='team') {renderMembers(result[0]);renderDirectory(result[1])}
       if (view==='goods') renderProducts(result)
+      if (view==='security') renderAudit(result)
       if (view==='ledger') renderJournal(result)
       if (view==='offers') renderOffers(result)
     }
@@ -371,7 +394,10 @@ async function refresh(silent=false) {
     $('#desk').hidden=false
     $('#error').hidden=true
   } catch (err) {
-    if (!token || !$('#gate').hidden) flash(errorMessage(err))
+    if (!token || !$('#gate').hidden) {
+      if (token) endSession()
+      flash(errorMessage(err))
+    }
     else if (seq===generation) {
       $('#error').hidden=false
       $('#error').textContent=errorMessage(err)+'，请刷新后重试。'
@@ -415,7 +441,7 @@ function memberForm(existing) {
       data.code=data.code.trim().toUpperCase()
       if(!/^[A-Z2-7]{12}$/.test(data.code))throw Error('请核对会员编号')
       if(!window.confirm(`将 ${data.name}（${data.code}）授权为${roles[data.role]}？`))return false
-      await request('/team','PUT',data)
+      return changeRole(existing,data)
     },'确认授权')
 }
 function productForm(p) {
@@ -490,6 +516,7 @@ async function handleOrder(button) {
     return
   }
   const confirmations={
+    approve:'确认已联系顾客核实订单？通过后将进入待接单列表。',
     cancel:'确定取消此订单？已抵扣余额会退回，优惠券恢复原有效期。',
     dispatch:'确认由'+(o.extra.courierName || '老板（网页后台）')+'开始配送？',
     complete:'确认已送达？'+(o.extra.cashDue?'到付订单还需单独确认收款。':''),
@@ -501,13 +528,20 @@ async function handleOrder(button) {
 $('#login').addEventListener('submit',event=>{
   event.preventDefault()
   if($('#login button').disabled)return
+  if (!localMode) return
+  $('#signed-type').textContent='本机联调'
   token=$('#credential').value.trim()
   $('#credential').value=''
   if(!token)return
   $('#login button').disabled=true
   navigate('overview')
 })
-$('#logout').onclick=logout
+$('#logout').onclick=()=>endSession()
+$('#reviews').onclick=()=>{
+  state='review'
+  $$('#state button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.value===state)))
+  navigate('orders')
+}
 $('#refresh').onclick=()=>refresh()
 $('#all-orders').onclick=()=>navigate('orders')
 $('#add-member').onclick=()=>memberForm()
@@ -574,7 +608,7 @@ $('#desk').addEventListener('click',e=>{
   if(d.customer!==undefined)memberAction(b,members[Number(d.customer)])
   if(d.remove!==undefined){
     const p=people[d.remove]
-    if(confirm('撤销 '+p.name+' 的水站权限？顾客账号不受影响。'))run(()=>request('/team','PUT',{code:p.code,role:'customer',name:''}),b)
+    if(confirm('撤销 '+p.name+' 的水站权限？顾客账号不受影响。'))run(()=>changeRole(p,{code:p.code,role:'customer',name:''}),b)
   }
   if(d.switch!==undefined){
     const p=products[d.switch]

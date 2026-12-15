@@ -7,7 +7,7 @@
     <view class="row person">
       <view class="initial center {{member.role}}"><text wx:if="{{member.initial}}">{{member.initial}}</text><image wx:else src="/assets/icons/person.png" /></view>
       <view class="fill">
-        <view class="row"><view class="person-name truncate">{{member.label}}</view><text class="role-label {{member.role}}">{{member.roleLabel}}{{self ? ' · 我' : ''}}</text></view>
+        <view class="row"><view class="person-name truncate">{{member.label}}</view><text class="role-label {{member.role}}">{{member.roleLabel}}{{member.suspended ? ' · 已停用' : ''}}{{self ? ' · 我' : ''}}</text></view>
         <view wx:if="{{member.masked}}" class="muted label">{{member.masked}}</view>
         <view class="row caption copy" bindtap="copyCode" hover-class="pressed">会员编号 {{member.code}}<image src="/assets/icons/copy.png" /></view>
       </view>
@@ -28,6 +28,12 @@
       <view class="cell split"><view>会员优惠券</view><button class="inline-button" data-action="coupon" bindtap="open">发放优惠券</button></view>
     </view>
     <view class="group">
+      <view wx:if="{{member.role !== 'customer'}}">
+        <button wx:if="{{!self}}" class="cell split {{member.suspended ? 'blue' : 'bad'}}" bindtap="control" data-action="{{member.suspended ? 'resume' : 'suspend'}}" disabled="{{busy}}">
+          {{member.suspended ? '恢复工作台权限' : '紧急停用工作台'}}<template is="chevron" />
+        </button>
+        <button class="cell split blue" bindtap="control" data-action="revoke" disabled="{{busy}}">退出所有设备<template is="chevron" /></button>
+      </view>
       <view class="cell split">注册时间<text class="muted digit">{{member.joinedText}}</text></view>
       <view class="cell split">最近访问<text class="muted digit">{{member.lastVisitText}}</text></view>
       <view class="cell split">最近下单<text class="muted digit">{{member.lastText}}</text></view>

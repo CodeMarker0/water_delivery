@@ -1,3 +1,5 @@
+.work .review-link { width:100%; padding:25rpx 30rpx; font-size:28rpx; color:#a35309; margin-top:16rpx; }
+.work .review-link .chevron { margin-left:14rpx; }
 .work { padding-top: 20rpx; }
 .intro { margin: 8rpx 8rpx 28rpx; }
 .station-name { font-size: 53rpx; font-weight: 700; letter-spacing: -1.5rpx; margin-bottom: 3rpx; }

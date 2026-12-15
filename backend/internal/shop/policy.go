@@ -112,7 +112,7 @@ func price(items map[string]int, returned int, products []Product) (Quote, error
 		if p.Returnable {
 			barrels += qty
 		}
-		q.Lines = append(q.Lines, OrderLine{ProductID: p.ID, Name: p.Name, Spec: p.Spec, Feature: p.Feature, Returnable: p.Returnable, Price: p.Price, Qty: qty})
+		q.Lines = append(q.Lines, OrderLine{ProductID: p.ID, Unit: p.Unit, Name: p.Name, Spec: p.Spec, Feature: p.Feature, Returnable: p.Returnable, Price: p.Price, Qty: qty})
 	}
 	if len(q.Lines) != len(items) {
 		return Quote{}, Unavailable

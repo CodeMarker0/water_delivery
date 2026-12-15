@@ -16,6 +16,27 @@ func attach(tx *gorm.DB, a Scope, orders []*Order) error {
 	for _, o := range orders {
 		ids = append(ids, o.ID)
 	}
+	if a.owner() {
+		var pending []string
+		for _, o := range orders {
+			if o.State == "review" {
+				pending = append(pending, o.ID)
+			}
+		}
+		if len(pending) > 0 {
+			var reviews []OrderReview
+			if err := tx.Where("order_id IN ?", pending).Find(&reviews).Error; err != nil {
+				return err
+			}
+			reasons := map[string]string{}
+			for _, v := range reviews {
+				reasons[v.OrderID] = v.Reason
+			}
+			for _, o := range orders {
+				o.ReviewReason = reasons[o.ID]
+			}
+		}
+	}
 	var extras []OrderInfo
 	if err := tx.Where("order_id IN ?", ids).Find(&extras).Error; err != nil {
 		return err
@@ -45,8 +66,8 @@ func redact(o *Order, a Scope) {
 		return
 	}
 	if a.Role == RoleCourier {
-		if x.Courier != a.Code || o.State == "cancelled" || (o.State == "done" && (x.CashDue == 0 || x.CollectedAt > 0)) {
-			o.Address = Contact{Area: o.Address.Area}
+		if x.Courier != a.Code || o.State == "cancelled" || o.State == "done" {
+			o.Address = Contact{}
 			o.Note = ""
 		}
 		x.CouponID = ""
@@ -125,7 +146,7 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 				return InvalidMember
 			}
 			var m Member
-			err = locked(tx).Where("code = ? AND role IN ?", assignee, []string{RoleOwner, RoleCourier}).Take(&m).Error
+			err = activeStaff(locked(tx)).Where("code = ? AND role IN ?", assignee, []string{RoleOwner, RoleCourier}).Take(&m).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return InvalidMember
 			}
@@ -154,6 +175,17 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 			next, e := transition(o, a.Merchant, action, now)
 			if e != nil {
 				return e
+			}
+			if action == "approve" {
+				if !a.owner() {
+					return Forbidden
+				}
+				if err = reserveStock(tx, o, ms); err != nil {
+					return err
+				}
+				if err = queueNotices(tx, o.ID, "new", "", ms); err != nil {
+					return err
+				}
 			}
 			if action == "accept" {
 				x.AcceptedBy, x.AcceptedName = actor, name

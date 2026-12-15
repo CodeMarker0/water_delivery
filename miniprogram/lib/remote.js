@@ -220,8 +220,41 @@ async function submit(page) {
   }
   // If the response was lost, retrying an unchanged checkout reuses the same key.
   const signature = JSON.stringify(data)
-  if (!page.attempt || page.attempt.signature !== signature) page.attempt = { key: attemptKey(), signature }
-  const confirmed = await fetchData('/orders', { method: 'POST', data, key: page.attempt.key })
+  const marker = 'qingyu.checkout.' + api.origin()
+  if (!page.attempt || page.attempt.signature !== signature) {
+    let last
+    try { last = wx.getStorageSync(marker) } catch {}
+    if (typeof last === 'string' && /^[a-z0-9_-]{16,64}$/.test(last)) {
+      try {
+        const previous = await fetchData('/orders/lookup', { method: 'POST', key: last })
+        if (!previous || !previous.id) throw new Error('请先查看订单记录')
+        const recovered = new Error('已找到上次提交的订单')
+        recovered.previous = previous.id
+        try { wx.removeStorageSync(marker) } catch {}
+        throw recovered
+      } catch (err) {
+        if (err.status !== 404) throw err
+      }
+    } else last = ''
+    page.attempt = { key: last || attemptKey(), signature }
+  }
+  // The marker contains no delivery, billing or identity data.
+  const key = page.attempt.key
+  try { wx.setStorageSync(marker, key) } catch {}
+  const clear = () => {
+    try { if (wx.getStorageSync(marker) === key) wx.removeStorageSync(marker) } catch {}
+  }
+  let confirmed
+  try {
+    confirmed = await fetchData('/orders', { method: 'POST', data, key })
+    clear()
+  } catch (error) {
+    if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+      if (error.code !== 'key_reused') clear()
+      page.attempt = null
+    }
+    throw error
+  }
   const order = remember(confirmed)
   refreshBenefits(order)
   if (fromCart) store.emptyCart()

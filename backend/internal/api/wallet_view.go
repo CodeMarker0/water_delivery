@@ -5,11 +5,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// The 0.2.0 client still adds the two components itself. New mini programs
-// opt in to a totals-only representation on the same v1 customer routes.
-// The header never selects the caller's scope or changes the amount charged.
+// Only trusted merchant routes may receive an allocation breakdown.
 func totalWallet(c *gin.Context) bool {
-	return c.GetHeader("X-Wallet-View") == "total" && !scope(c).Merchant
+	return !scope(c).Merchant
 }
 
 func walletOverview(c *gin.Context, b shop.Benefits) (member, offer any) {

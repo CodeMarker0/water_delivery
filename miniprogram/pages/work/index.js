@@ -21,7 +21,7 @@ Page({
   home() { ui.tab('home') },
   manage(event) {
     const page = event.currentTarget.dataset.page
-    if (this.data.owner && ['goods', 'inventory', 'members', 'ledger', 'report'].includes(page)) ui.go(page)
+    if (this.data.owner && ['goods', 'inventory', 'members', 'ledger', 'report', 'security'].includes(page)) ui.go(page)
   },
   async reload(more = false) {
     if (this.loading || this.data.updating) return
@@ -44,7 +44,7 @@ Page({
       if (!this.visible) return
       const fresh = page.orders.map(order => renderOrder(order, member))
       if (!offset) {
-        const keys = fresh.filter(o => o.state === 'pending' || o.extra.courier === member.code)
+        const keys = fresh.filter(o => o.state === 'pending' || o.state === 'review' || o.extra.courier === member.code)
           .map(o => o.id + '-' + (o.extra.courier || 'pending'))
         if (this.previous && filter === this.previous.filter && keys.some(k => !this.previous.keys.includes(k))) {
           if (wx.vibrateShort) wx.vibrateShort({ type: 'light' })
@@ -55,7 +55,7 @@ Page({
       const rows = offset ? this.data.rows.concat(fresh.filter(r => !this.data.rows.some(old => r.id === old.id))) : fresh
       this.setData({
         ready: true, forbidden: false, error: '', member, owner, team: team.team, rows, emptyOrders: rows.length === 0, more: fresh.length === 25,
-        summary: totals && { orders: totals.orders, sales: money(totals.sales), settled: totals.salesCount, pending: totals.pending,
+        summary: totals && { reviewing: totals.reviewing || 0, orders: totals.orders, sales: money(totals.sales), settled: totals.salesCount, pending: totals.pending,
           collected: money(totals.collected), outstanding: money(totals.outstanding) },
         templateId: info.templateId, refreshed: stamp(Date.now()).slice(11)
       })
@@ -86,6 +86,7 @@ Page({
     if (!order || !order.actions.some(a => a.key === action)) return
     if (action === 'assign') return this.showSheet('team', { target: order })
     const confirmations = {
+      approve: ['订单已核实？', '已与顾客核对地址和数量。通过后订单将进入待接单列表。'],
       cancel: ['取消订单？', '订单将停止配送，已抵扣的余额会退回。'],
       complete: ['确认订单已送达？', order.extra.cashDue ? '送达后还需确认收款 ¥' + order.due + '。' : '本单无需另外收款。'],
       collect: ['确认已收到 ¥' + order.due + '？', '仅在核实实际收款后确认，将记录收款流水。'],

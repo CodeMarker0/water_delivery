@@ -215,3 +215,30 @@ func TestLegacyStartup(t *testing.T) {
 		t.Fatalf("unexpected backend directory startup: %v", err)
 	}
 }
+
+func TestSecurityDefaultsAndOverrides(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("AUTH_MODE", "wechat")
+	t.Setenv("WECHAT_APP_ID", "fixture")
+	t.Setenv("WECHAT_APP_SECRET", "fixture")
+	t.Setenv("DB_DSN", "test")
+	c, err := FromEnv()
+	if err != nil || c.FirstUserAdmin || c.TrustLocalProxy || c.Limits.OpenOrders != 10 || c.Limits.OrdersPerMinute != 10 || c.Limits.CancelDay != 10 || c.Limits.Barrels != 24 || c.Limits.ReviewFen != 100000 {
+		t.Fatal("incorrect production guardrails", err)
+	}
+	t.Setenv("WATER_ORDERS_PER_MINUTE", "12")
+	t.Setenv("WATER_TRUST_LOCAL_PROXY", "true")
+	if c, err = FromEnv(); err != nil || c.Limits.OrdersPerMinute != 12 || !c.TrustLocalProxy {
+		t.Fatal("override ignored")
+	}
+	t.Setenv("WATER_OPEN_ORDERS", "0")
+	if _, err = FromEnv(); err == nil {
+		t.Fatal("invalid limit accepted")
+	}
+	t.Setenv("WATER_OPEN_ORDERS", "10")
+	t.Setenv("MERCHANT_TOKEN", strings.Repeat("x", 40))
+	t.Setenv("AUTH_MODE", "dev")
+	if _, err = FromEnv(); err == nil {
+		t.Fatal("dev mode behind proxy")
+	}
+}

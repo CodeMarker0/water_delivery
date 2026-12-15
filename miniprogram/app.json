@@ -15,7 +15,8 @@
     "pages/members/index",
     "pages/member/index",
     "pages/report/index",
-    "pages/ledger/index"
+    "pages/ledger/index",
+    "pages/security/index"
   ],
   "window": {
     "navigationStyle": "custom",

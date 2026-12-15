@@ -26,6 +26,17 @@ func (s *Service) Benefits(ctx context.Context, id uint64) (Benefits, error) {
 		return b, err
 	}
 	db := s.DB.WithContext(ctx)
+	if b.Member.Role != RoleCustomer {
+		p, e := access(db, id)
+		if e != nil {
+			return b, e
+		}
+		if p.Suspended {
+			b.Member.Role = RoleCustomer
+			b.Member.Subscriptions = 0
+			b.Member.Name = ""
+		}
+	}
 	if err = db.First(&b.Offer, 1).Error; err != nil {
 		return b, err
 	}

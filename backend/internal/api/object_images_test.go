@@ -111,7 +111,7 @@ func TestObjectImageLifecycle(t *testing.T) {
 	ctx := context.Background()
 	service := shop.New(s.db)
 	owner, buyer := s.login(t).Token, s.login(t).Token
-	s.grant(t, owner, "owner", "测试负责人")
+	s.grant(t, &owner, "owner", "测试负责人")
 	objects := &testObjects{content: map[string][]byte{}}
 	server := httptest.NewServer(objects)
 	defer server.Close()

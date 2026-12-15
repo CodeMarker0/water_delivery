@@ -3,8 +3,9 @@ const catalog = require('./catalog')
 const { stamp } = require('./benefits')
 
 const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
-const status = { pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已送达', cancelled: '已取消' }
+const status = { review: '待核实', pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 const kinds = {
+  approve: '核实通过', suspend: '紧急停权', resume: '恢复权限', revoke: '撤销会话',
   place: '提交订单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货',
   collect: '到付收款', sale: '订单结清', cancel: '取消订单', spend: '余额抵扣', refund: '余额退回', recharge: '微信充值',
   role: '调整身份', member: '会员管理', product_create: '新增商品', product_edit: '编辑商品', list: '上架', delist: '下架',

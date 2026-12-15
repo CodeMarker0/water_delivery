@@ -20,6 +20,7 @@
       <view class="fill">
         <view class="row"><text class="truncate strong">{{item.label}}</text>
           <text class="role-label {{item.role}}" wx:if="{{item.role !== 'customer'}}">{{item.roleLabel}}</text>
+          <text wx:if="{{item.suspended}}" class="role-label bad">已停用</text>
           <text wx:if="{{item.blocked}}" class="role-label bad">限制下单</text>
         </view>
         <view class="caption">{{item.masked || item.code}}</view>

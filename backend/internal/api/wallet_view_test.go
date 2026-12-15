@@ -58,7 +58,11 @@ func TestWalletTotalsAndOriginalRefund(t *testing.T) {
 		t.Helper()
 		var customer struct{ Member struct{ Balance int64 } }
 		s.checkTotals(t, 200, "GET", "/me", token, "", nil, &customer)
-		old := original.member(t, token).Member
+		var old shop.Member
+		if err := s.db.Where("code = ?", code).Take(&old).Error; err != nil {
+			t.Fatal(err)
+		}
+		original.checkTotals(t, 200, "GET", "/me", token, "", nil, nil)
 		if customer.Member.Balance != p+g || old.Principal != p || old.Gift != g {
 			t.Fatalf("expected total %d from %d+%d, got %d (%d,%d)", p+g, p, g, customer.Member.Balance, old.Principal, old.Gift)
 		}

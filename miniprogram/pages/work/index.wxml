@@ -8,6 +8,7 @@
   <block wx:if="{{ready && !forbidden}}">
     <view class="split intro {{owner ? 'owner' : ''}}">
       <view class="fill"><view class="station-name truncate">{{member.name}}</view><text class="label muted">{{owner ? '老板' : '送水工'}} · {{refreshed}} 更新</text></view>
+      <button class="blue" wx:if="{{owner}}" bindtap="manage" data-page="security">登录与安全</button>
       <button class="blue" bindtap="home">返回订水</button>
     </view>
     <block wx:if="{{owner && summary}}">
@@ -36,13 +37,18 @@
       <button class="label blue" wx:if="{{templateId}}" bindtap="subscribe">订阅一次</button>
       <button class="label blue" wx:else bindtap="reload">刷新</button>
     </view>
+    <button class="group split review-link" wx:if="{{owner && summary.reviewing}}" bindtap="filter" data-id="{{filter === 'review' ? 'active' : 'review'}}">
+      <text>待核实 · {{summary.reviewing}} 笔</text><view class="row blue">{{filter === 'review' ? '返回进行中' : '立即查看'}}<template is="chevron" /></view>
+    </button>
     <view class="tabs row" style="top:{{nav.total}}px">
       <button class="fill {{filter === item.id ? 'active' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.label}}{{owner && item.id === 'pending' && summary.pending ? ' ' + summary.pending : ''}}</button>
     </view>
     <view wx:if="{{emptyOrders}}" class="empty"><view class="empty-title">暂无相关订单</view><view class="label muted">下拉可刷新</view></view>
     <view class="group job" wx:for="{{rows}}" wx:for-item="order" wx:key="id">
       <view class="split slot"><text class="strong">{{order.slot}}</text><text class="blue strong label">{{order.status}}</text></view>
-      <view class="place">{{order.address.area}} {{order.address.room}}</view>
+      <view class="remarks" wx:if="{{owner && order.reviewReason}}">{{order.reviewReason}} · 请先联系顾客核实</view>
+      <view class="place" wx:if="{{order.contact}}">{{order.address.area}} {{order.address.room}}</view>
+      <view class="label muted" wx:else>{{order.state === 'done' || order.state === 'cancelled' ? '配送信息已隐藏' : '分配给你后可查看配送地址'}}</view>
       <view wx:if="{{order.contact}}" class="row contact" bindtap="phone" data-id="{{order.id}}">
         <text>{{order.address.name}}</text><text class="blue">{{order.address.phone}}</text>
       </view>

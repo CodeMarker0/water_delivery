@@ -24,9 +24,11 @@ jobs:
           package-manager-cache: false
       - run: node --test tests/*.test.cjs
       - run: node --check backend/internal/api/desk/app.js
+      - run: node --check backend/internal/api/desk/security.js
       - run: python3 -B -m unittest discover -s deploy
       - run: bash -n deploy/oracle/install.sh
       - run: bash -n deploy/oracle/enable-media.sh
+      - run: bash -n deploy/oracle/enable-security.sh
 
   backend:
     name: Go, PostgreSQL, MySQL and Redis

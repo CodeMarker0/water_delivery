@@ -26,6 +26,7 @@ function watch(page, orders, refresh) {
 function stop(page) { clearTimeout(page.statusTimer) }
 
 const stages = {
+  review: { heading: '等待水站核实', caption: '订单已提交，请保持电话畅通', step: 1 },
   pending: { heading: '下单成功', caption: '等待水站接单', step: 1 },
   accepted: { heading: '已接单', caption: '水站正在备水', step: 1 },
   scheduled: { heading: '已预约', caption: '水站已接单', step: 1 },

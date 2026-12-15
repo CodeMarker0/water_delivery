@@ -32,7 +32,7 @@ go build -o water ./backend
 ```
 
 - [开发配置](config.dev.yaml) 读取与 YAML 同目录的 `.env`。可以复制为 `backend/config.local.yaml`，通过 `-c backend/config.local.yaml` 启动。自定义文件中的 `env_file` 相对于 YAML 所在目录解析，设置为空字符串可禁用。未传 `-c` 时不读取 YAML，从仓库根目录启动会查找 `backend/.env`，在后端目录启动则查找 `.env`。
-- [生产配置](config.prod.yaml) 使用 `env_file: ""`，默认启用微信登录、关闭自动迁移和样例商品。请提前准备表结构并注入 `DB_DSN`、`REDIS_ADDR`、`REDIS_PASSWORD`、`MERCHANT_TOKEN`、`WECHAT_APP_ID` 和 `WECHAT_APP_SECRET`。数据库、Redis 的连接凭据请按部署环境配置。
+- [生产配置](config.prod.yaml) 使用 `env_file: ""`，默认启用微信登录、关闭自动迁移和样例商品。请提前准备表结构并注入 `DB_DSN`、`REDIS_ADDR`、`REDIS_PASSWORD`、`WECHAT_APP_ID` 和 `WECHAT_APP_SECRET`。数据库、Redis 的连接凭据请按部署环境配置。
 - YAML 字符串支持 `${变量名}`。服务会在解析 YAML 后替换占位符，使用到的变量缺失或指定的 YAML 文件不存在时启动失败。本机 `.env`、`config.yaml` 和 `*.local.yaml` 已被 Git 忽略。请勿把凭据写入仓库中的开发或生产模板。
 - 完整地址 `HTTP_ADDR`、`REDIS_ADDR` 优先于相应的主机和端口字段。若已设置 `DB_DSN`，会直接使用它。要使用拆分字段，请先去掉现有的完整连接串，再设置 `DB_PASSWORD`。切换数据库时还需同步修改 `DB_DRIVER` 和端口。
 
@@ -46,7 +46,7 @@ go build -o water ./backend
 | `REDIS_ADDR`、`REDIS_PASSWORD`、`REDIS_DB` | Redis 主机、口令和逻辑库，开发脚本使用 `127.0.0.1:6387` |
 | `REDIS_HOST`、`REDIS_PORT` | 对应 `redis.host`、`redis.port` |
 | `LOG_LEVEL`、`LOG_PATH` | 服务日志级别和目录。默认写入标准错误，设置目录后额外写入该目录的 `water.log` |
-| `MERCHANT_TOKEN` | 商家管理凭证，建议生成 32 个随机字节并用十六进制表示 |
+| `MERCHANT_TOKEN` | 仅供本机开发模式联调。微信模式拒绝共享密钥，按每位老板独立签发网页会话 |
 | `AUTH_MODE` | `dev` 仅接受回环地址监听，`wechat` 需要正式微信凭证，`catalog` 只开放商品与受保护的商家接口 |
 | `WECHAT_APP_ID`、`WECHAT_APP_SECRET` | 微信登录配置，仅供服务端读取 |
 | `WECHAT_PHONE_ENABLED` | 对应 `wechat.phone_enabled`，默认关闭，仅限微信登录模式。启用前检查[取号条件](../deploy/station.md#会员访问和收货电话) |
@@ -74,19 +74,43 @@ DB_DSN=water_delivery:REPLACE_ME@tcp(127.0.0.1:3306)/water_delivery?charset=utf8
 
 MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go](internal/storage/database.go)。两种驱动已通过同一组集成测试。更换连接串只改变目标库，**不会迁移商品、用户或历史订单**。若需迁移已有数据，请单独备份、迁移、核对主键与金额并验证自增序列。切库后 Redis 会话隔离，客户端会重新登录。
 
+## 安全配置
+
+以下为 `security` 段的默认值，金额使用分。下单数量在数据库事务内核对，Redis 负责接口请求频率。拒绝请求可返回 429 和 `Retry-After`。订单已满时返回 409。已成功的同一提交标识可取回原单，未完成订单数和成功下单频率只统计不同订单。
+
+| YAML 字段 | 环境变量 | 默认值 | 作用 |
+| --- | --- | ---: | --- |
+| `orders_per_minute` | `WATER_ORDERS_PER_MINUTE` | 10 | 每位会员滚动 60 秒最多创建的订单数 |
+| `open_orders` | `WATER_OPEN_ORDERS` | 10 | 每位会员未完成订单上限 |
+| `daily_cancellations` | `WATER_DAILY_CANCELLATIONS` | 10 | 超过该次数后，顾客当日后续订单需要核实 |
+| `review_barrels` | `WATER_REVIEW_BARRELS` | 24 | 超过该桶数需要核实，含按桶出售的免押金水 |
+| `review_amount_fen` | `WATER_REVIEW_AMOUNT_FEN` | 100000 | 超过该总额需要核实，抵扣余额前计算 |
+| `login_per_minute` | `WATER_LOGIN_PER_MINUTE` | 60 | 每来源每分钟登录请求和网页配对申请的合计上限 |
+| `user_per_minute` | `WATER_USER_PER_MINUTE` | 300 | 每会员每分钟请求上限 |
+| `quotes_per_minute` | `WATER_QUOTES_PER_MINUTE` | 60 | 每会员每分钟报价请求上限 |
+| `phone_per_minute` | `WATER_PHONE_PER_MINUTE` | 6 | 每会员每分钟微信取号请求上限 |
+| `visit_days` | `WATER_VISIT_DAYS` | 180 | 保留的每日访问明细天数 |
+| `trust_local_proxy` | `WATER_TRUST_LOCAL_PROXY` | false | 仅在由本机受控反向代理覆盖来源地址时打开 |
+
+### 后台登录和审批
+
+网页配对码与浏览器随机凭证分开存放。网页只在内存中持有会话，退出时调用服务端注销。配对码寿命为 2 分钟。操作确认绑定本人、当前浏览器、请求路径、内容和提交标识。确认结果只能使用一次，有效期 45 秒。登录后每次请求重新检查角色及授权版本。网页会话闲置 20 分钟或累计 4 小时失效。
+
+微信模式的敏感写操作通过小程序提交一次新的微信身份凭证，服务端核对与当前登录会员一致。初次授权、身份变更、停用、恢复和主动退出全部设备会使旧授权版本失效。业务操作流水按既有策略保存。每日访问明细按配置清理，安全记录保留 180 天。
+
 ## 顾客与水站
 
 - 小程序的「我的 → 调试数据源」只在微信开发者工具中显示。选择「本机联调」后由服务端签发随机设备凭证，清空小程序储存会失去该开发身份。演示地址和模拟订单不会上传。工作台授权、充值、发券、接单通知等操作请看[水站说明](../deploy/station.md)。
 - [水站接单台](http://127.0.0.1:8090/merchant/) 使用 `MERCHANT_TOKEN`，管理凭证只保存在打开的页面内存，刷新后需要重新输入。不要放进小程序、URL 或源码。接单台每 10 秒刷新一次，小程序对进行中的订单定期刷新。
 - 开发模式仅供本机联调。正式接入时，用自己的 AppID 导入项目，将 [api.js](../miniprogram/lib/api.js) 中的 `productionOrigin` 配为小程序的 request 和 downloadFile 合法域名。服务端设为 `AUTH_MODE=wechat`，配置相同的 AppID 和对应 AppSecret。服务端使用登录码换取身份后签发自己的会话，客户端拿不到 AppSecret 和微信会话密钥。
-- [Oracle 部署](../deploy/README.md)使用独立配置。在 `catalog` 模式下，商品接口的 `orderingEnabled` 为 false，登录、顾客地址和订单接口统一返回 503 和 `ordering_disabled`。商家接口继续校验管理凭证。
-- 网页密钥仅给可信管理员使用，员工通过本人微信会话和服务端角色鉴权。线上充值与微信消息均需另行配置，默认关闭。公开运营前需核对资质和隐私告知、商户对账、访问限速、备份和密钥管理。
+- [Oracle 部署](../deploy/README.md)使用独立配置。在 `catalog` 模式下，商品接口的 `orderingEnabled` 为 false，登录、顾客地址和订单接口统一返回 503 和 `ordering_disabled`。网页管理登录同时关闭。
+- 员工使用本人微信会话，网页版只接受老板确认过的独立会话。线上充值与微信消息均需另行配置，默认关闭。公开运营前需核对资质和隐私告知、商户对账、访问限速、备份和密钥管理。
 
 ## API 速查
 
-服务状态通过 `GET /healthz` 检查。下表路径统一加 `/api/v1` 前缀。顾客请求使用 `Authorization: Bearer <token>`，商家接口使用 `Authorization: Bearer <MERCHANT_TOKEN>`。请求体为 JSON。金额使用人民币分，时间戳为毫秒，预约按上海时间计算。
+服务状态通过 `GET /healthz` 检查。下表路径统一加 `/api/v1` 前缀。顾客请求使用 `Authorization: Bearer <token>`，网页接口使用 `Authorization: Bearer <独立网页会话>`。请求体为 JSON。金额使用人民币分，时间戳为毫秒，预约按上海时间计算。
 
-从体验版 0.2.1 起，小程序发送 `X-Wallet-View: total`。顾客接口返回合计金额，会员余额为 `member.balance`，流水变动为 `amount`，变动后余额为 `balance`，订单抵扣和到付分别为 `extra.walletPaid` 和 `extra.cashDue`。创建充值单时提交 `amount` 和 `credit`，分别确认实付和预计到账金额。服务端核对已配置的套餐。未带此请求头的旧客户端仍使用原有 v1 响应，后台对账和员工授权不受请求头影响。
+顾客接口由服务端固定返回合计金额。会员余额为 `member.balance`，流水变动为 `amount`，变动后余额为 `balance`，订单抵扣和到付分别为 `extra.walletPaid` 和 `extra.cashDue`。创建充值单时提交 `amount` 和 `credit`，分别确认实付和预计到账金额。顾客查询不返回本金、赠金及内部支付流水号。更新 0.5.0 后建议同步更新小程序，极早期版本的拆分展示方式已停止支持。
 
 含押金的订单若可能使用余额支付押金，小程序先请求 `/orders/quote` 获取本单可抵扣金额。提交订单仍须带上确认过的 `expectedTotal` 和 `expectedWallet`。服务在事务中锁定会员、重新计价并保存[扣款分摊和退款依据](../deploy/station.md#结算活动和账目)。
 
@@ -96,6 +120,13 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | POST | `/session` | 开发首次发送 `{}`，以后发送 `{"deviceKey":"…"}`。微信模式发送 `{"code":"…"}`。成功后记录本次访问 |
 | POST | `/visits` | 已有会话回到前台，无需传参，使用服务端时间与当前会员编号，成功返回 204 |
 | POST | `/me/phone` | 发送 `{"code":"…"}`，仅接受用户点击同意后取得的一次性取号凭证，成功返回 `{"phone":"…"}`，不会写入地址 |
+| POST | `/desk/start`、`/desk/poll` | 发起及完成网页配对，浏览器凭证只在请求体或响应体中传输 |
+| POST | `/staff/web/inspect`、`/staff/web/decide` | 已授权老板核对、允许或拒绝网页请求 |
+| DELETE | `/merchant/session` | 注销当前网页会话 |
+| GET | `/merchant/security/events` | 仅老板可读的分页安全记录 |
+| POST | `/merchant/members/search`、`/merchant/entries/search`、`/merchant/recharges/search` | 使用 JSON 的 `query` 字段传递搜索词 |
+| POST | `/orders/lookup` | 通过提交标识查找本人上次提交的订单编号 |
+| POST | `/merchant/orders/:id/approve` | 核实后进入待接单状态，库存不足时保持待核实 |
 | DELETE | `/session` | 注销当前会话，默认有效期 7 天 |
 | GET / POST | `/addresses` | 地址列表或新增地址。首条自动设为默认 |
 | PUT / DELETE | `/addresses/:id` | 仅允许修改或删除自己的地址 |
@@ -113,7 +144,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | POST | `/merchant/orders/:id/dispatch` | 开始配送，状态变为 `delivering` |
 | POST | `/merchant/orders/:id/complete`、`/merchant/orders/:id/cancel` | 确认送达、取消未完成订单 |
 | POST | `/merchant/orders/:id/assign`、`/merchant/orders/:id/collect` | 按员工编号指派，或确认一笔已送达订单的到付收款 |
-| GET / PUT | `/merchant/team` | 读取员工或按 `code`、`name`、`role` 调整授权 |
+| GET | `/merchant/team` | 查询当前可接单人员。微信环境通过会员详情调整角色 |
 | GET / PUT | `/merchant/members`、`/merchant/members/:code` | 分页查会员及详情，含注册 `joined`、最近访问 `lastVisit`（0 表示暂无记录）、已结清消费、订单数与余额。按 `expectedRole` 修改角色、备注和下单权限 |
 | GET | `/merchant/report?from=YYYY-MM-DD&to=YYYY-MM-DD` | 期间去重访客 `visitors`、下单访客 `orderingVisitors`、每日变化、支付构成、销量与配送表现，最多 93 天 |
 | PUT | `/merchant/inventory` | 全店开关，提交布尔值 `enabled`，初始关闭 |
@@ -126,9 +157,9 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | GET / PUT | `/merchant/offers` | 读取或配置充值加赠、新客与推荐优惠 |
 | POST | `/merchant/coupons` | 按会员编号发券，需要 `Idempotency-Key` |
 
-小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可以通过会员详情管理他人，涉及老板权限必须传入匹配的 `confirmCode`，请求和结果都有权限检查。老版 `/staff/team` 接口仍禁止调整老板身份。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
+小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可以通过会员详情管理他人，涉及老板权限必须传入匹配的 `confirmCode`，请求和结果都有权限检查。微信模式只允许通过会员详情调整身份。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
 
-默认 `auth.first_user_admin: true`（环境变量 `FIRST_USER_ADMIN`）。注册事务锁定站点设置，仅允许空库第一位用户自动成为老板。已安装的水站不重分配角色。配置 `storage.product_image_dir` 或 `PRODUCT_IMAGE_DIR` 可把商品图片存到独立目录，留空则使用数据库，详见[部署说明](../deploy/README.md#商品图存储)。
+开发环境可启用自动授予首位管理员。微信生产模式使用 `auth.first_user_admin: false`，首次绑定见[服务器初始化说明](../deploy/README.md#管理与验证)。已有站点升级不重分配角色。商品图片可单独指定 `storage.product_image_dir`，详见[部署说明](../deploy/README.md#商品图存储)。
 
 商品图还支持[可选的 S3 兼容存储](../deploy/README.md#可选的-s3-兼容对象存储)。`storage.s3.enabled` 默认为 `false`。开启后，`imageStorage` 为 `s3-files`（保留 Nginx 目录）或 `s3`（仅对象存储）。客户端始终通过水站的上传接口发送图片，不接收存储凭据。仅在配置公开图片域名且该图已写入当前桶时，商品响应才会增加 `imageUrl`。上传失败返回错误并保留原商品。历史图片通过 `-sync-product-images push|verify|pull` 显式迁移。
 

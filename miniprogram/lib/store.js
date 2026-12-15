@@ -120,7 +120,7 @@ function submit({ items, slot, returns, note, fromCart }, createdAt = Date.now()
   return save(update) ? order : null
 }
 
-const labels = { pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已完成', cancelled: '已取消' }
+const labels = { review: '待核实', pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已完成', cancelled: '已取消' }
 
 function present(order, now = Date.now()) {
   let status = order.state

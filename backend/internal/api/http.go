@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/CodeMarker0/water_delivery/backend/internal/config"
+	"github.com/CodeMarker0/water_delivery/backend/internal/guard"
 	"github.com/CodeMarker0/water_delivery/backend/internal/imagebucket"
 	"github.com/CodeMarker0/water_delivery/backend/internal/shop"
 	"github.com/gin-gonic/gin"
@@ -60,10 +61,18 @@ func Runtime(ctx context.Context, cfg config.Config, service *shop.Service, cach
 	if cfg.TemplateID != "" && cfg.AuthMode == "wechat" {
 		go a.sendNotices(ctx)
 	}
-	return a.routes(), nil
+	router := a.routes()
+	go a.prune(ctx)
+	return router, nil
 }
 
 func (a *API) routes() *gin.Engine {
+	if a.cfg.Limits.OrdersPerMinute == 0 {
+		a.cfg.Limits = guard.Defaults()
+	}
+	if a.shop != nil {
+		a.shop.Limits = a.cfg.Limits
+	}
 	cfg := a.cfg
 	r := gin.New()
 	r.SetTrustedProxies(nil)
@@ -78,6 +87,7 @@ func (a *API) routes() *gin.Engine {
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
+	r.Use(a.perimeter)
 	r.NoRoute(func(c *gin.Context) { fail(c, shop.Missing) })
 	r.GET("/healthz", a.health)
 	registerDesk(r, a.bucket.PublicOrigin())
@@ -93,8 +103,11 @@ func (a *API) routes() *gin.Engine {
 			reject(c, http.StatusServiceUnavailable, "ordering_disabled", "暂未开放下单")
 		})
 	}
+	v.GET("/desk/mode", a.deskMode)
+	v.POST("/desk/start", a.startApproval)
+	v.POST("/desk/poll", a.pollApproval)
 	customers.POST("/session", a.login)
-	user := customers.Group("", a.customer)
+	user := customers.Group("", a.customer, a.memberLimit)
 	user.DELETE("/session", a.logout)
 	user.POST("/visits", a.visit)
 	user.POST("/me/phone", a.wechatPhone)
@@ -104,6 +117,7 @@ func (a *API) routes() *gin.Engine {
 	user.DELETE("/addresses/:id", a.removeAddress)
 	user.POST("/orders/quote", a.quote)
 	user.POST("/orders", a.place)
+	user.POST("/orders/lookup", a.orderAttempt)
 	user.GET("/orders", a.orders)
 	user.GET("/orders/:id", a.detail)
 	user.POST("/orders/:id/cancel", a.change("cancel"))
@@ -116,10 +130,11 @@ func (a *API) routes() *gin.Engine {
 	if a.pay != nil {
 		v.POST("/pay/notify", a.paymentNotify)
 	}
-	staff := user.Group("/staff", a.staff)
+	staff := user.Group("/staff", a.staff, a.protectAction)
 	staff.POST("/subscribe", a.subscribe)
 	a.registerStation(staff)
-	merchant := v.Group("/merchant", a.merchant)
+	merchant := v.Group("/merchant", a.merchant, a.protectAction)
+	merchant.DELETE("/session", a.webLogout)
 	a.registerStation(merchant)
 	return r
 }
@@ -140,6 +155,11 @@ func fail(c *gin.Context, err error) {
 	}
 	status := 400
 	switch p {
+	case shop.TooFrequent:
+		status = 429
+		c.Header("Retry-After", "60")
+	case shop.TooManyOpen:
+		status = 409
 	case shop.Forbidden, shop.OrderBlocked:
 		status = 403
 	case shop.Missing:
@@ -252,6 +272,15 @@ func (a *API) place(c *gin.Context) {
 		status = 200
 	}
 	c.JSON(status, orderView(c, order))
+}
+
+func (a *API) orderAttempt(c *gin.Context) {
+	id, err := a.shop.OrderAttempt(c.Request.Context(), scope(c).CustomerID, c.GetHeader("Idempotency-Key"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"id": id})
 }
 
 func (a *API) orders(c *gin.Context) {

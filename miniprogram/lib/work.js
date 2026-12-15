@@ -2,7 +2,7 @@ const { money } = require('./catalog')
 const { stamp } = require('./benefits')
 const { serverDelivery } = require('./time')
 
-const states = { pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已送达', cancelled: '已取消' }
+const states = { review: '待核实', pending: '待接单', accepted: '已接单', scheduled: '已预约', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 function renderOrder(order, member) {
   const x = order.extra || {}
   const owner = member.role === 'owner'
@@ -12,8 +12,9 @@ function renderOrder(order, member) {
   const moving = order.state === 'delivering'
   const unpaid = order.state === 'done' && !x.legacy && !x.collectedAt && x.cashDue > 0
   const actions = []
-  if (owner && (ready || moving || order.state === 'pending')) actions.push({ key: 'cancel', label: '取消' })
+  if (owner && (ready || moving || order.state === 'pending' || order.state === 'review')) actions.push({ key: 'cancel', label: '取消' })
   if ((ready && mayPick) || (owner && moving)) actions.push({ key: 'assign', label: x.courier ? '改派' : '指派' })
+  if (owner && order.state === 'review') actions.push({ key: 'approve', label: '核实通过', primary: true })
   if (order.state === 'pending') actions.push({ key: 'accept', label: '接单', primary: true })
   if (ready && (owner || mine || mayPick)) actions.push({ key: 'dispatch', label: x.courier ? '开始配送' : '我来配送', primary: true })
   if (moving && (owner || mine)) actions.push({ key: 'complete', label: '确认送达', primary: true })

@@ -47,6 +47,23 @@ Page({
     this.setData({ fields: { ...this.data.fields, role, confirmCode: '' }, sensitive: role === 'owner' || this.data.member.role === 'owner' })
   },
   input(e) { this.setData({ fields: { ...this.data.fields, [e.currentTarget.dataset.field]: e.detail.value } }) },
+  control(e) {
+    const { member, self, busy } = this.data
+    const action = e.currentTarget.dataset.action
+    if (busy || member.role === 'customer' || (self && action !== 'revoke')) return
+    const options = {
+      suspend: ['紧急停用工作台？', '立即撤销工作台权限和已有登录。请另行改派在途订单，顾客功能保留。', '立即停用'],
+      resume: ['恢复工作台权限？', '该会员再次登录后可使用原有的员工权限。', '恢复权限'],
+      revoke: ['退出所有设备？', '网页会话将退出，小程序会重新核对微信身份。若需持续停权，请选择紧急停用。', '退出设备']
+    }
+    if (!options[action]) return
+    const [title, text, confirmText] = options[action]
+    wx.showModal({ title, content: member.label + ' · ' + this.code + '\n' + text, confirmText,
+      confirmColor: action === 'resume' ? '#087af6' : '#d53224',
+      success: result => {
+        if (result.confirm) this.update({ action, expectedRole: member.role, confirmCode: this.code })
+      } })
+  },
   restrict() {
     const { member, self, busy } = this.data
     if (self || busy || member.role !== 'customer') return

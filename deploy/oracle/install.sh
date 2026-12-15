@@ -12,8 +12,6 @@ fail() { echo "Install stopped: $1" >&2; exit 1; }
 [[ $(sha256sum release.zip | cut -d' ' -f1) == "$2" ]] || fail "archive checksum"
 operator=$SUDO_USER
 [[ $operator != root && $operator =~ ^[a-z_][a-z0-9_-]*$ ]] || fail "run from your operator account"
-home=$(getent passwd "$operator" | cut -d: -f6)
-[[ -d $home ]] || fail "operator home"
 for cmd in python3 ssh-keygen openssl nginx psql redis-cli systemctl visudo runuser sudo; do
     command -v "$cmd" >/dev/null || fail "missing $cmd"
 done
@@ -69,18 +67,14 @@ printf 'restrict,command="/usr/local/libexec/water-release" %s\n' "$pub" > "$pub
 chmod 0644 "$publisher/.ssh/authorized_keys.tmp"
 mv -f "$publisher/.ssh/authorized_keys.tmp" "$publisher/.ssh/authorized_keys"
 
-echo 'Preparing the water database and operator credential'
+echo 'Preparing the water database'
 if [[ ! -e $conf/server.env ]]; then
-    {
-        printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 32)"
-        printf 'MERCHANT_TOKEN=%s\n' "$(openssl rand -hex 32)"
-    } > "$conf/server.env.tmp"
+    printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" > "$conf/server.env.tmp"
     mv "$conf/server.env.tmp" "$conf/server.env"
 fi
 chmod 0600 "$conf/server.env"
 password=$(sed -n 's/^DB_PASSWORD=//p' "$conf/server.env")
-merchant=$(sed -n 's/^MERCHANT_TOKEN=//p' "$conf/server.env")
-[[ $password =~ ^[0-9a-f]{64}$ && $merchant =~ ^[0-9a-f]{64}$ ]] || fail "invalid credentials"
+[[ $password =~ ^[0-9a-f]{64}$ ]] || fail "invalid credentials"
 if [[ $(psql_admin -c "SELECT count(*) FROM pg_roles WHERE rolname='water_delivery'") == 0 ]]; then
     PGPASSWORD="$password" psql_admin <<'SQL'
 \getenv pass PGPASSWORD
@@ -95,13 +89,7 @@ fi
     fail "database ownership mismatch"
 psql_admin -c "REVOKE CONNECT, TEMPORARY ON DATABASE water_delivery FROM PUBLIC"
 PGPASSWORD="$password" psql -XqAt -h 127.0.0.1 -U water_delivery -d water_delivery -c 'SELECT 1' >/dev/null
-printf '%s\n' "$merchant" | runuser -u "$operator" -- /bin/sh -ec '
-    umask 077
-    mkdir -p "$1/.config/water-delivery"
-    cat > "$1/.config/water-delivery/merchant-token"
-    chmod 0600 "$1/.config/water-delivery/merchant-token"
-' sh "$home"
-unset password merchant
+unset password
 
 install -m 0644 config.yaml "$conf/config.yaml"
 install -m 0644 water-delivery.service /etc/systemd/system/water-delivery.service
@@ -130,4 +118,4 @@ if ! nginx -t || ! systemctl reload nginx; then
     fail "Nginx configuration rejected"
 fi
 systemctl is-active --quiet water-delivery.service
-echo 'Water delivery installed. The operator credential is in ~/.config/water-delivery/merchant-token.'
+echo 'Water delivery installed. Configure WeChat before using the local -init-owner command.'

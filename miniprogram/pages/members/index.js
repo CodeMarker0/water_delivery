@@ -30,7 +30,9 @@ Page({
     const offset = more === true ? this.data.rows.length : 0
     this.setData({ loading: true, error: '' })
     try {
-      const data = await remote.fetchData('/staff/members?role=' + filter + '&q=' + encodeURIComponent(q.trim()) + '&limit=25&offset=' + offset)
+      const query = q.trim()
+      const path = '/staff/members' + (query ? '/search' : '') + '?role=' + filter + '&limit=25&offset=' + offset
+      const data = await remote.fetchData(path, query ? { method: 'POST', data: { query } } : {})
       if (request !== this.request) return
       const rows = (offset ? this.data.rows : []).concat(data.members.map(displayMember))
       this.setData({ rows, total: data.total, ready: true, empty: rows.length === 0, more: rows.length < data.total && data.members.length > 0 })

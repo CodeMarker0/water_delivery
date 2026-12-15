@@ -94,6 +94,8 @@ func TestPhoneAuthorization(t *testing.T) {
 	grant := gin.H{"code": "fresh"}
 	s.check(t, 409, "POST", path, original.Token, "", grant, nil)
 	a.cfg.PhoneEnabled = true
+	// This test deliberately exercises more invalid grants than the production quota.
+	a.cfg.Limits.PhonePerMinute = 30
 	s.check(t, 200, "GET", "/catalog", "", "", nil, &info)
 	if !info.PhoneEnabled {
 		t.Fatal("phone flag missing")

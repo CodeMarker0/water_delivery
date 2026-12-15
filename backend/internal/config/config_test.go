@@ -47,6 +47,10 @@ func TestModeRestrictions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MERCHANT_TOKEN", "")
+	if c, err := FromEnv(); err != nil || c.FirstUserAdmin {
+		t.Fatal("WeChat mode must work without a shared credential and default to a controlled bootstrap")
+	}
+	t.Setenv("AUTH_MODE", "dev")
 	if _, err = FromEnv(); err == nil {
 		t.Fatal("missing merchant token")
 	}

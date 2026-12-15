@@ -19,10 +19,22 @@ redis:
   password: "${REDIS_PASSWORD}"
   db: 0
 
+security:
+  orders_per_minute: 10
+  open_orders: 10
+  daily_cancellations: 10
+  review_barrels: 24
+  review_amount_fen: 100000
+  login_per_minute: 60
+  user_per_minute: 300
+  quotes_per_minute: 60
+  phone_per_minute: 6
+  visit_days: 180
+  trust_local_proxy: false
+
 auth:
-  first_user_admin: true
+  first_user_admin: false
   mode: wechat
-  merchant_token: "${MERCHANT_TOKEN}"
 
 storage:
   product_image_dir: data/product-images

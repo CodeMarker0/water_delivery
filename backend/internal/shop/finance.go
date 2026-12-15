@@ -122,6 +122,7 @@ type Summary struct {
 	Spent       int64 `json:"spent"`
 	Outstanding int64 `json:"outstanding"`
 	Pending     int64 `json:"pending"`
+	Reviewing   int64 `json:"reviewing"`
 	Balance     int64 `json:"balance"`
 }
 
@@ -178,6 +179,9 @@ func (s *Service) Summary(ctx context.Context, p Period) (Summary, error) {
 	}
 	sales := p.query(db.Model(&Entry{})).Select("reference").Where("kind = ?", "sale")
 	if err = db.Model(&Order{}).Where("id IN (?)", sales).Select("COALESCE(SUM(deposit),0)").Scan(&r.Deposits).Error; err != nil {
+		return r, err
+	}
+	if err = db.Model(&Order{}).Where("state = ?", "review").Count(&r.Reviewing).Error; err != nil {
 		return r, err
 	}
 	if err = db.Model(&Order{}).Where("state = ?", "pending").Count(&r.Pending).Error; err != nil {

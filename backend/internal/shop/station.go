@@ -81,13 +81,20 @@ func (s *Service) Member(ctx context.Context, id uint64) (Member, error) {
 
 func staffScope(db *gorm.DB, id uint64) (Scope, error) {
 	var m Member
-	if err := db.Where("customer_id = ?", id).Take(&m).Error; err != nil {
+	if err := db.Session(&gorm.Session{}).Where("customer_id = ?", id).Take(&m).Error; err != nil {
 		return Scope{}, notFound(err)
 	}
 	if m.Role != RoleOwner && m.Role != RoleCourier {
 		return Scope{}, Forbidden
 	}
-	return Scope{CustomerID: id, Merchant: true, Code: m.Code, Name: m.Name, Role: m.Role}, nil
+	p, err := access(db, id)
+	if err != nil {
+		return Scope{}, err
+	}
+	if p.Suspended {
+		return Scope{}, Forbidden
+	}
+	return Scope{CustomerID: id, Merchant: true, Code: m.Code, Name: m.Name, Role: m.Role, AccessVersion: p.Version}, nil
 }
 
 func (s *Service) Staff(ctx context.Context, id uint64) (Scope, error) {
@@ -101,6 +108,9 @@ func (a Scope) operator() (string, string) {
 		return "WEB", "水站后台"
 	}
 	if a.Merchant {
+		if a.Web {
+			return a.Code, a.Name + "（网页）"
+		}
 		return a.Code, a.Name
 	}
 	return "", "顾客"
@@ -117,6 +127,10 @@ func (a Scope) verify(tx *gorm.DB, owner bool) (Scope, error) {
 		if err != nil {
 			return Scope{}, err
 		}
+		if next.AccessVersion != a.AccessVersion {
+			return Scope{}, Forbidden
+		}
+		next.Web = a.Web
 		a = next
 	}
 	if owner && !a.owner() {
@@ -130,6 +144,18 @@ func entry(tx *gorm.DB, a Scope, e Entry) error {
 	if !a.Merchant && a.CustomerID == 0 {
 		e.Operator = "系统"
 	}
+	switch e.Kind {
+	case "role", "suspend", "resume", "revoke", "approve", "collect", "offer", "coupon", "member", "inventory", "stock", "cancel":
+		if a.Merchant || e.Kind == "role" {
+			target := e.Reference
+			if target == "" || e.Kind == "coupon" {
+				target = e.Member
+			}
+			if err := audit(tx, a, e.Kind, target, e.CreatedAt); err != nil {
+				return err
+			}
+		}
+	}
 	return tx.Create(&e).Error
 }
 
@@ -141,7 +167,7 @@ type Employee struct {
 
 func (s *Service) Team(ctx context.Context) ([]Employee, error) {
 	var people []Employee
-	err := s.DB.WithContext(ctx).Model(&Member{}).Select("code,name,role").Where("role IN ?", []string{RoleOwner, RoleCourier}).Order("role DESC, name, code").Find(&people).Error
+	err := activeStaff(s.DB.WithContext(ctx).Model(&Member{})).Select("code,name,role").Where("role IN ?", []string{RoleOwner, RoleCourier}).Order("role DESC, name, code").Find(&people).Error
 	return people, err
 }
 
@@ -159,8 +185,8 @@ func (s *Service) authorize(ctx context.Context, actor Scope, in Employee, expec
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Serialize changes to the owner set, including two owners racing to
 		// remove each other. Lock in the same order for every role operation.
-		var owners []Member
-		if err := locked(tx).Select("customer_id").Where("role = ?", RoleOwner).Order("customer_id").Find(&owners).Error; err != nil {
+		owners, err := lockedOwners(tx)
+		if err != nil {
 			return err
 		}
 		a, err := actor.verify(tx, true)
@@ -184,8 +210,15 @@ func (s *Service) authorize(ctx context.Context, actor Scope, in Employee, expec
 		if a.CustomerID == m.CustomerID && in.Role != m.Role {
 			return Forbidden
 		}
-		if m.Role == RoleOwner && in.Role != RoleOwner && len(owners) <= 1 {
-			return &Problem{"last_owner", "请先授权另一位老板"}
+		p, err := access(locked(tx), m.CustomerID)
+		if err != nil {
+			return err
+		}
+		if p.Suspended && in.Role != RoleCustomer {
+			return Forbidden
+		}
+		if m.Role == RoleOwner && in.Role != RoleOwner && !p.Suspended && owners <= 1 {
+			return lastOwner
 		}
 		if in.Role != RoleCustomer {
 			if err := mayOrder(tx, m.CustomerID); err != nil {
@@ -206,11 +239,16 @@ func (s *Service) authorize(ctx context.Context, actor Scope, in Employee, expec
 			}
 			in.Name = ""
 			m.Subscriptions = 0
-			if err = tx.Model(&Notice{}).Where("member = ? AND state = ?", m.Code, "queued").Update("state", "cancelled").Error; err != nil {
+			if err = clearSubscriptions(tx, m); err != nil {
 				return err
 			}
 		}
 		before := m.Role
+		if before != in.Role {
+			if err = rotateAccess(tx, m, false); err != nil {
+				return err
+			}
+		}
 		m.Name, m.Role = in.Name, in.Role
 		if err = tx.Select("name", "role", "subscriptions").Save(&m).Error; err != nil {
 			return err

@@ -107,6 +107,10 @@ func (a *API) push(ctx context.Context, n shop.DeliveryNotice) string {
 	}
 	t := time.UnixMilli(n.CreatedAt).In(time.FixedZone("CST", 8*60*60))
 	values := map[string]string{"order": n.OrderID, "date": t.Format("2006-01-02"), "time": t.Format("2006-01-02 15:04"), "status": "待接单", "title": "有新的送水订单"}
+	if n.Kind == "review" {
+		values["status"] = "待核实"
+		values["title"] = "有订单需要核实"
+	}
 	if n.Kind == "assign" {
 		values["status"] = "已派单"
 		values["title"] = "有订单待你配送"

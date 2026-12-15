@@ -159,6 +159,10 @@ Page({
         order = await remote.submit(this)
       } catch (err) {
         this.setData({ sending: false })
+        if (err.previous) return wx.showModal({
+          title: '上次订单已提交', content: '本次没有重复下单。可先查看上次订单，如需再买请重新确认。', confirmText: '查看订单', cancelText: '留在此页',
+          success: res => { if (res.confirm) wx.redirectTo({ url: '/pages/detail/index?id=' + encodeURIComponent(err.previous) }) }
+        })
         ui.toast(err.message)
         if (err.status === 409 || err.status === 404) this.synchronize()
         return

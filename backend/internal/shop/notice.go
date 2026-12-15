@@ -29,7 +29,10 @@ func (s *Service) Subscribe(ctx context.Context, actor Scope, enable bool) error
 }
 
 func queueNotices(tx *gorm.DB, order, kind, to string, now int64) error {
-	db := tx.Model(&Member{}).Where("role IN ? AND subscriptions > 0 AND recipient <> ''", []string{RoleCourier, RoleOwner})
+	db := activeStaff(tx.Model(&Member{})).Where("role IN ? AND subscriptions > 0 AND recipient <> ''", []string{RoleCourier, RoleOwner})
+	if kind == "review" {
+		db = db.Where("role = ?", RoleOwner)
+	}
 	if to != "" {
 		db = db.Where("code = ?", to)
 	}
@@ -73,8 +76,14 @@ func (s *Service) NextNotice(ctx context.Context) (DeliveryNotice, bool, error) 
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		perm, err := access(locked(tx), m.CustomerID)
+		if err != nil {
+			return err
+		}
 		query := tx.Model(&Order{}).Where("id = ?", n.OrderID)
-		if n.Kind == "new" {
+		if n.Kind == "review" {
+			query = query.Where("state = ?", "review")
+		} else if n.Kind == "new" {
 			query = query.Where("state = ?", "pending")
 		} else {
 			query = query.Where("state IN ? AND id IN (SELECT order_id FROM order_infos WHERE courier = ?)", []string{"scheduled", "accepted", "delivering"}, n.Member)
@@ -83,7 +92,7 @@ func (s *Service) NextNotice(ctx context.Context) (DeliveryNotice, bool, error) 
 		if err = query.Count(&count).Error; err != nil {
 			return err
 		}
-		if count == 0 || now-n.CreatedAt > 600000 || (m.Role != RoleOwner && m.Role != RoleCourier) || m.Recipient == "" || (n.Attempts == 0 && m.Subscriptions == 0) {
+		if perm.Suspended || (n.Kind == "review" && m.Role != RoleOwner) || count == 0 || now-n.CreatedAt > 600000 || (m.Role != RoleOwner && m.Role != RoleCourier) || m.Recipient == "" || (n.Attempts == 0 && m.Subscriptions == 0) {
 			return tx.Model(&n).Update("state", "skipped").Error
 		}
 		if n.Attempts == 0 {

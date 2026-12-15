@@ -84,7 +84,9 @@ func TestMemberVisits(t *testing.T) {
 	// Simulate a pre-upgrade account with a historical order but no visits.
 	now = first
 	s.check(t, 201, "POST", "/orders", buyer, secret(), input, nil)
-	customerID, err := s.cache.Get(context.Background(), (&API{cfg: s.cfg}).sessionKey(buyer)).Uint64()
+	var m shop.Member
+	err := s.db.Where("code = ?", s.member(t, buyer).Member.Code).Take(&m).Error
+	customerID := m.CustomerID
 	if err != nil || customerID == 0 {
 		t.Fatal("missing buyer")
 	}

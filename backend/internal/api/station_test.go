@@ -26,10 +26,23 @@ func (s *testAPI) address(t *testing.T, token string) string {
 	s.check(t, 201, "POST", "/addresses", token, "", gin.H{"name": "测试用户", "area": "水岸公园", "room": "测试单元", "phone": "13800000000"}, &a)
 	return a.ID
 }
-func (s *testAPI) grant(t *testing.T, token, role, name string) string {
+func (s *testAPI) reLogin(t *testing.T, token *string) {
 	t.Helper()
-	code := s.member(t, token).Member.Code
+	device, ok := s.devices.Load(*token)
+	if !ok {
+		t.Fatal("no dev device")
+	}
+	var issued loginResult
+	s.check(t, 200, "POST", "/session", "", "", gin.H{"deviceKey": device}, &issued)
+	s.devices.Store(issued.Token, device)
+	*token = issued.Token
+	t.Cleanup(func() { s.cache.Del(context.Background(), (&API{cfg: s.cfg}).sessionKey(issued.Token)) })
+}
+func (s *testAPI) grant(t *testing.T, token *string, role, name string) string {
+	t.Helper()
+	code := s.member(t, *token).Member.Code
 	s.check(t, 204, "PUT", "/merchant/team", s.merchant, "", shop.Employee{Code: code, Role: role, Name: name}, nil)
+	s.reLogin(t, token)
 	return code
 }
 
@@ -38,9 +51,9 @@ func TestStaffRolesAndDispatch(t *testing.T) {
 	owner, alice, bob, buyer := s.login(t).Token, s.login(t).Token, s.login(t).Token, s.login(t).Token
 	s.check(t, 403, "GET", "/staff/orders", buyer, "", nil, nil)
 	s.check(t, 403, "PUT", "/staff/team", buyer, "", gin.H{"role": "owner"}, nil)
-	s.grant(t, owner, "owner", "老板")
-	aliceCode := s.grant(t, alice, "courier", "甲")
-	bobCode := s.grant(t, bob, "courier", "乙")
+	s.grant(t, &owner, "owner", "老板")
+	aliceCode := s.grant(t, &alice, "courier", "甲")
+	bobCode := s.grant(t, &bob, "courier", "乙")
 	s.check(t, 403, "PUT", "/staff/team", owner, "", shop.Employee{Code: aliceCode, Role: "owner", Name: "甲"}, nil)
 	s.check(t, 403, "GET", "/staff/entries", bob, "", nil, nil)
 	s.check(t, 403, "GET", "/staff/recharges", bob, "", nil, nil)
@@ -59,7 +72,7 @@ func TestStaffRolesAndDispatch(t *testing.T) {
 	base := "/staff/orders/" + o.ID
 	var waiting shop.Order
 	s.check(t, 200, "GET", base, bob, "", nil, &waiting)
-	if waiting.Address.Area == "" || waiting.Address.Room != "" || waiting.Address.Phone != "" || waiting.Note != "" {
+	if waiting.Address.Area != "" || waiting.Address.Room != "" || waiting.Address.Phone != "" || waiting.Note != "" {
 		t.Fatal("PII leak in public dispatch pool")
 	}
 	s.check(t, 200, "POST", base+"/accept", alice, "", nil, nil)
@@ -91,6 +104,8 @@ func TestStaffRolesAndDispatch(t *testing.T) {
 	}
 	s.check(t, 409, "POST", base+"/collect", bob, "", nil, nil)
 	s.check(t, 204, "PUT", "/merchant/team", s.merchant, "", shop.Employee{Code: bobCode, Role: "customer"}, nil)
+	s.check(t, 401, "GET", "/staff/orders", bob, "", nil, nil)
+	s.reLogin(t, &bob)
 	s.check(t, 403, "GET", "/staff/orders", bob, "", nil, nil)
 	s.check(t, 200, "GET", "/orders", bob, "", nil, nil)
 	var history struct{ Entries []shop.Entry }
@@ -105,7 +120,7 @@ func TestStaffRolesAndDispatch(t *testing.T) {
 func TestProductManagement(t *testing.T) {
 	s := setup(t)
 	owner, buyer := s.login(t).Token, s.login(t).Token
-	s.grant(t, owner, "owner", "店主")
+	s.grant(t, &owner, "owner", "店主")
 	id := "test-" + secret()[:8]
 	t.Cleanup(func() {
 		s.db.Where("id = ?", id).Delete(&shop.Product{})
@@ -186,7 +201,14 @@ func TestRewardsAndWallet(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	funded := s.member(t, buyer).Member
+	balance := func() shop.Member {
+		var member shop.Member
+		if err := s.db.Where("code = ?", initial.Member.Code).Take(&member).Error; err != nil {
+			t.Fatal(err)
+		}
+		return member
+	}
+	funded := balance()
 	var charges struct{ Recharges []shop.Recharge }
 	s.check(t, 200, "GET", "/merchant/recharges?ref="+r.ID, s.merchant, "", nil, &charges)
 	if len(charges.Recharges) != 1 || charges.Recharges[0].State != "paid" {
@@ -220,7 +242,7 @@ func TestRewardsAndWallet(t *testing.T) {
 	s.check(t, 409, "POST", "/orders/quote", ref, "", input, nil)
 	var q shop.Quote
 	s.check(t, 200, "POST", "/orders/quote", buyer, "", input, &q)
-	if q.Total != 4300 || q.Extra.CashDue != 0 || q.Extra.GiftPaid != 717 || q.Extra.PrincipalPaid != 3583 {
+	if q.Total != 4300 || q.Extra.CashDue != 0 || q.Extra.GiftPaid != 0 || q.Extra.PrincipalPaid != 0 {
 		t.Fatalf("wrong quote %+v", q.Extra)
 	}
 	input["addressId"] = s.address(t, buyer)
@@ -232,12 +254,12 @@ func TestRewardsAndWallet(t *testing.T) {
 	s.check(t, 200, "POST", "/orders", buyer, k, input, nil)
 	s.check(t, 409, "POST", "/orders", buyer, secret(), input, nil)
 	spent := s.member(t, buyer)
-	if spent.Member.Principal != 1417 || spent.Member.Gift != 283 || len(spent.Coupons) != 0 {
+	if balance().Principal != 1417 || balance().Gift != 283 || len(spent.Coupons) != 0 {
 		t.Fatal("double debit or coupon reuse")
 	}
 	s.check(t, 200, "POST", "/orders/"+o.ID+"/cancel", buyer, "", nil, nil)
 	refunded := s.member(t, buyer)
-	if refunded.Member.Principal != 5000 || refunded.Member.Gift != 1000 || len(refunded.Coupons) != 1 {
+	if balance().Principal != 5000 || balance().Gift != 1000 || len(refunded.Coupons) != 1 {
 		t.Fatal("refund did not restore exact components")
 	}
 	s.check(t, 201, "POST", "/orders", buyer, secret(), input, &o)

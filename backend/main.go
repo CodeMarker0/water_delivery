@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,18 +31,29 @@ func main() {
 	flag.StringVar(&opts.Addr, "addr", "", "override HTTP listen address, e.g. 127.0.0.1:8090")
 	flag.StringVar(&opts.LogLevel, "log-level", "", "override log level (debug, info, warn, error)")
 	flag.StringVar(&imageSync, "sync-product-images", "", "copy or check referenced product images (push, pull, verify), then exit")
+	initOwner := flag.Bool("init-owner", false, "bind the first owner from standard input, then exit")
 	flag.Parse()
-	if flag.NArg() != 0 {
+	if flag.NArg() != 0 || (*initOwner && imageSync != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(opts, imageSync); err != nil {
+	var owner string
+	if *initOwner {
+		fmt.Fprintln(os.Stderr, "请核对并输入首位老板在小程序中的 12 位会员编号")
+		line, err := bufio.NewReader(io.LimitReader(os.Stdin, 64)).ReadString('\n')
+		owner = strings.ToUpper(strings.TrimSpace(line))
+		if (err != nil && !errors.Is(err, io.EOF)) || len(owner) != 12 {
+			slog.Error("invalid member code")
+			os.Exit(2)
+		}
+	}
+	if err := run(opts, imageSync, owner); err != nil {
 		slog.Error("water delivery API stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(opts config.Options, imageSync string) error {
+func run(opts config.Options, imageSync, owner string) error {
 	cfg, err := config.Load(opts)
 	if err != nil {
 		return err
@@ -69,6 +83,16 @@ func run(opts config.Options, imageSync string) error {
 	defer pool.Close()
 	pool.SetMaxOpenConns(cfg.MaxOpenConns)
 	pool.SetMaxIdleConns(cfg.MaxIdleConns)
+	if owner != "" {
+		if cfg.AuthMode != "wechat" {
+			return errors.New("owner initialization requires wechat mode")
+		}
+		if err := shop.New(db).BootstrapOwner(startup, owner); err != nil {
+			return errors.New("owner not initialized, check the station, membership and existing owner")
+		}
+		slog.Info("initial owner bound")
+		return nil
+	}
 	if imageSync != "" {
 		stop()
 		count, err := api.SyncProductImages(ctx, cfg, db, imageSync)

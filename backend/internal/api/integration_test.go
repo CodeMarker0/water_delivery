@@ -30,6 +30,7 @@ type testAPI struct {
 	cache    *redis.Client
 	cfg      config.Config
 	merchant string
+	devices  *sync.Map
 }
 
 func setup(t *testing.T) *testAPI {
@@ -90,9 +91,9 @@ func setup(t *testing.T) *testAPI {
 	}
 	service := shop.New(db)
 	service.Now = func() time.Time { return time.Date(2026, 12, 13, 1, 45, 0, 0, time.UTC) }
-	cfg := config.Config{MerchantToken: secret(), AuthMode: "dev", DBDriver: driver, DBDSN: dsn}
+	cfg := config.Config{MerchantToken: secret(), AppID: "local-test-" + secret()[:14], AuthMode: "dev", DBDriver: driver, DBDSN: dsn}
 	gin.SetMode(gin.TestMode)
-	return &testAPI{New(cfg, service, cache), db, cache, cfg, cfg.MerchantToken}
+	return &testAPI{New(cfg, service, cache), db, cache, cfg, cfg.MerchantToken, &sync.Map{}}
 }
 
 func (s *testAPI) request(method, path, token, key string, body any) *httptest.ResponseRecorder {
@@ -129,6 +130,7 @@ func (s *testAPI) login(t *testing.T) loginResult {
 	if len(user.Token) != 64 || len(user.DeviceKey) != 64 {
 		t.Fatal("missing credentials")
 	}
+	s.devices.Store(user.Token, user.DeviceKey)
 	s.cleanupLogin(t, user, digest("dev:"+user.DeviceKey))
 	return user
 }
@@ -140,11 +142,14 @@ func (s *testAPI) cleanupLogin(t *testing.T, user loginResult, subject string) {
 		myOrders := s.db.Model(&shop.Order{}).Select("id").Where("customer_id IN (?)", userIDs)
 		codes := s.db.Model(&shop.Member{}).Select("code").Where("customer_id IN (?)", userIDs)
 		for _, err := range []error{
+			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.StaffAccess{}).Error,
+			s.db.Where("actor IN (?) OR target IN (?) OR target IN (?)", codes, codes, myOrders).Delete(&shop.AuditEvent{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberVisit{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberPreference{}).Error,
 			s.db.Where("reference IN (?) OR actor IN (?)", myOrders, codes).Delete(&shop.StockMovement{}).Error,
 			s.db.Where("member IN (?) OR actor IN (?) OR reference IN (?)", codes, codes, myOrders).Delete(&shop.Entry{}).Error,
 			s.db.Where("member IN (?) OR order_id IN (?)", codes, myOrders).Delete(&shop.Notice{}).Error,
+			s.db.Where("order_id IN (?)", myOrders).Delete(&shop.OrderReview{}).Error,
 			s.db.Where("order_id IN (?)", myOrders).Delete(&shop.OrderInfo{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Coupon{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.Recharge{}).Error,
@@ -177,7 +182,7 @@ func TestPublicCatalog(t *testing.T) {
 	}
 	s.check(t, 503, "POST", "/session", "", "", gin.H{}, nil)
 	s.check(t, 401, "GET", "/merchant/orders", "", "", nil, nil)
-	s.check(t, 200, "GET", "/merchant/orders", s.merchant, "", nil, nil)
+	s.check(t, 401, "GET", "/merchant/orders", s.merchant, "", nil, nil)
 }
 
 func TestOrderAPI(t *testing.T) {

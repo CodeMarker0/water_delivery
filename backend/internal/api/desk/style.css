@@ -189,3 +189,22 @@ dialog h2 { margin:0!important }
  #report-detail .line-items div:nth-child(even) { border-left:1px solid #dfe3ea }
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+#gate .signin { margin:0; padding:34px 32px 32px }
+#gate .logo { width:38px; height:46px; margin-bottom:8px }
+#gate h1 { font-size:27px; margin-bottom:4px }
+#sign-caption { font-size:14px }
+.qr { background:white; width:200px; height:200px; margin:15px auto 14px; display:grid; place-items:center; border:1px solid #e3e6eb; border-radius:20px; overflow:hidden }
+.qr img { width:100%; height:100%; image-rendering:pixelated }
+#pair-placeholder { color:var(--muted); font-size:14px }
+.pair-code { font-size:21px; letter-spacing:1.6px; font-variant-numeric:tabular-nums }
+#pair-state,#approval-state { margin-top:4px }
+#instructions { margin-top:22px; border-top:1px solid var(--line); padding-top:19px; font-size:14px; line-height:1.9 }
+#instructions b { font-weight:560 }
+#approval { width:min(422px,94vw); text-align:center; padding:26px }
+#approval-summary { margin-top:16px; color:var(--ink); overflow-wrap:anywhere }
+#signed-name { max-width:116px; display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+#reviews { margin-bottom:22px; width:100%; padding:13px 18px; text-align:left; background:#fff1df; color:#92480d }
+.review-note { padding:10px 14px; margin-top:13px; background:#fff2df; color:#93490d; border-radius:12px; font-size:14px }
+#state { overflow-x:auto; max-width:100% }
+#directory td:last-child { min-width:195px }
+#directory td:last-child button { margin-right:4px }

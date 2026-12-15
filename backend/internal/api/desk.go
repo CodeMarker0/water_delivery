@@ -19,9 +19,10 @@ func registerDesk(router *gin.Engine, imageOrigin string) {
 	}
 	router.GET("/merchant", func(c *gin.Context) { c.Redirect(http.StatusFound, "/merchant/") })
 	for path, mime := range map[string]string{
-		"index.html": "text/html; charset=utf-8",
-		"app.js":     "text/javascript; charset=utf-8",
-		"style.css":  "text/css; charset=utf-8",
+		"index.html":  "text/html; charset=utf-8",
+		"security.js": "text/javascript; charset=utf-8",
+		"app.js":      "text/javascript; charset=utf-8",
+		"style.css":   "text/css; charset=utf-8",
 	} {
 		body, err := deskFiles.ReadFile("desk/" + path)
 		if err != nil {

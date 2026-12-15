@@ -78,22 +78,36 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 		if q.Total != in.ExpectedTotal || x.GiftPaid+x.PrincipalPaid != in.ExpectedWallet {
 			return PriceChanged
 		}
+		reason, err := s.checkOrder(tx, owner, m, now, q)
+		if err != nil {
+			return err
+		}
 		order = Order{
 			ID: randomID("QY"), CustomerID: owner, RequestKey: key, RequestHash: fingerprint,
 			State: "pending", Address: address.Contact, Note: in.Note,
 			SlotID: q.Slot.ID, StartsAt: q.Slot.StartsAt, EndsAt: q.Slot.EndsAt,
 			Amounts: q.Amounts, Lines: q.Lines, CreatedAt: now.UnixMilli(),
 		}
+		if reason != "" {
+			order.State = "review"
+		}
 		if err = tx.Create(&order).Error; err != nil {
 			return err
 		}
-		if err = reserveStock(tx, order, now.UnixMilli()); err != nil {
+		if reason != "" {
+			if err = tx.Create(&OrderReview{OrderID: order.ID, Reason: reason}).Error; err != nil {
+				return err
+			}
+		} else if err = reserveStock(tx, order, now.UnixMilli()); err != nil {
 			return err
 		}
 		if err = applyOrder(tx, order, &m, x, now.UnixMilli()); err != nil {
 			return err
 		}
 		order.Extra = &x
+		if reason != "" {
+			return queueNotices(tx, order.ID, "review", "", now.UnixMilli())
+		}
 		return queueNotices(tx, order.ID, "new", "", now.UnixMilli())
 	})
 	return order, replay, err
@@ -104,6 +118,8 @@ type Scope struct {
 	CustomerID       uint64
 	Merchant         bool
 	Role, Code, Name string
+	AccessVersion    string
+	Web              bool
 }
 
 func (scope Scope) orders(db *gorm.DB) *gorm.DB {
@@ -132,13 +148,13 @@ func (s *Service) List(ctx context.Context, scope Scope, state string, offset, l
 	switch state {
 	case "", "all":
 	case "active":
-		query = query.Where("state IN ?", []string{"pending", "accepted", "scheduled", "delivering"})
+		query = query.Where("state IN ?", activeStates())
 	case "unpaid":
 		if !scope.Merchant {
 			return nil, Forbidden
 		}
 		query = query.Where("state = ? AND id IN (SELECT order_id FROM order_infos WHERE cash_due > 0 AND collected_at = 0)", "done")
-	case "pending", "accepted", "scheduled", "delivering", "done", "cancelled":
+	case "review", "pending", "accepted", "scheduled", "delivering", "done", "cancelled":
 		query = query.Where("state = ?", state)
 	default:
 		return nil, Invalid
@@ -160,8 +176,12 @@ func (s *Service) List(ctx context.Context, scope Scope, state string, offset, l
 func transition(o Order, merchant bool, action string, now time.Time) (string, error) {
 	switch action {
 	case "cancel":
-		if o.State == "pending" || o.State == "accepted" || o.State == "scheduled" || (merchant && o.State == "delivering") {
+		if o.State == "review" || o.State == "pending" || o.State == "accepted" || o.State == "scheduled" || (merchant && o.State == "delivering") {
 			return "cancelled", nil
+		}
+	case "approve":
+		if merchant && o.State == "review" {
+			return "pending", nil
 		}
 	case "accept":
 		if merchant && o.State == "pending" {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"github.com/CodeMarker0/water_delivery/backend/internal/guard"
 	"log/slog"
 	"net"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 )
 
 type Config struct {
+	Limits          guard.Limits
+	TrustLocalProxy bool
 	HTTPAddr        string
 	GinMode         string
 	DBDriver        string
@@ -46,8 +49,28 @@ type Config struct {
 }
 
 func (r *reader) resolve() (Config, error) {
-	r.v.SetDefault("auth.first_user_admin", true)
+	r.v.SetDefault("auth.first_user_admin", r.value("auth.mode", "wechat") == "dev")
+	limits := guard.Defaults()
+	for key, target := range map[string]*int{
+		"security.orders_per_minute":   &limits.OrdersPerMinute,
+		"security.open_orders":         &limits.OpenOrders,
+		"security.daily_cancellations": &limits.CancelDay,
+		"security.review_barrels":      &limits.Barrels,
+		"security.review_amount_fen":   &limits.ReviewFen,
+		"security.login_per_minute":    &limits.LoginPerMinute,
+		"security.user_per_minute":     &limits.UserPerMinute,
+		"security.quotes_per_minute":   &limits.QuotesPerMinute,
+		"security.phone_per_minute":    &limits.PhonePerMinute,
+		"security.visit_days":          &limits.VisitDays,
+	} {
+		*target = r.integer(key, *target)
+		if *target < 1 || *target > 100000000 || (key == "security.visit_days" && *target > 3650) {
+			return Config{}, errors.New("invalid " + key)
+		}
+	}
 	c := Config{
+		Limits:          limits,
+		TrustLocalProxy: r.boolean("security.trust_local_proxy"),
 		HTTPAddr:        r.address("server", "8090"),
 		GinMode:         r.value("server.mode", "release"),
 		DBDriver:        strings.ToLower(r.value("database.driver", "postgres")),
@@ -111,7 +134,7 @@ func (r *reader) resolve() (Config, error) {
 			return Config{}, r.err
 		}
 	}
-	if len(c.MerchantToken) < 32 || len(c.MerchantToken) > 256 || strings.ContainsAny(c.MerchantToken, " \t\r\n") {
+	if c.AuthMode == "dev" && (len(c.MerchantToken) < 32 || len(c.MerchantToken) > 256 || strings.ContainsAny(c.MerchantToken, " \t\r\n")) {
 		return c, errors.New("MERCHANT_TOKEN must contain 32 to 256 non-space characters")
 	}
 	host, _, _ := net.SplitHostPort(c.HTTPAddr)
@@ -123,8 +146,11 @@ func (r *reader) resolve() (Config, error) {
 	}
 	switch c.AuthMode {
 	case "catalog":
-		// Public products and the authenticated merchant desk only.
+		// Public catalog only. There is no shared-key fallback in production.
 	case "dev":
+		if c.TrustLocalProxy || (r.v.IsSet("server.mode") && c.GinMode == "release") {
+			return c, errors.New("dev identity is disabled behind a proxy or in a release profile")
+		}
 		if !net.ParseIP(host).IsLoopback() {
 			return c, errors.New("AUTH_MODE=dev requires a loopback HTTP_ADDR")
 		}

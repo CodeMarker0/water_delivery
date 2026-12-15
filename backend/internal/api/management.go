@@ -58,12 +58,30 @@ func (a *API) stockHistory(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"movements": rows, "offset": offset, "limit": limit})
 }
+func filterText(c *gin.Context, key string) (string, bool) {
+	if c.Request.Method == "POST" {
+		var in struct {
+			Query string `json:"query"`
+		}
+		if !bind(c, &in) {
+			return "", false
+		}
+		return in.Query, true
+	}
+	// Previous trial clients can still complete a search during the rollout.
+	return c.Query(key), true
+}
+
 func (a *API) members(c *gin.Context) {
 	offset, limit, ok := pageBounds(c)
 	if !ok {
 		return
 	}
-	rows, total, err := a.shop.Members(c.Request.Context(), scope(c), c.Query("q"), c.Query("role"), offset, limit)
+	q, ok := filterText(c, "q")
+	if !ok {
+		return
+	}
+	rows, total, err := a.shop.Members(c.Request.Context(), scope(c), q, c.Query("role"), offset, limit)
 	if err != nil {
 		fail(c, err)
 		return

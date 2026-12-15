@@ -166,7 +166,7 @@ type Notice struct {
 // Only creates the new tables and indexes. Safe on an existing station without
 // enabling AutoMigrate, altering the five original tables or re-seeding products.
 func InstallStation(db *gorm.DB) error {
-	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}, &StationSettings{}, &ProductOptions{}, &StockMovement{}, &MemberPreference{}, &StoredImage{}, &MemberVisit{}} {
+	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}, &StationSettings{}, &ProductOptions{}, &StockMovement{}, &MemberPreference{}, &StoredImage{}, &MemberVisit{}, &OrderReview{}, &StaffAccess{}, &AuditEvent{}} {
 		if !db.Migrator().HasTable(model) {
 			if err := db.Migrator().CreateTable(model); err != nil {
 				return err

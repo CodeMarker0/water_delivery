@@ -117,7 +117,20 @@ ssh -t oracle "cd '$remote' && sudo bash ./install.sh '$rev' '$digest'"
 
 ## 管理与验证
 
-接单台凭证由服务器随机生成。安装者可在自己的可信终端执行 `ssh oracle 'cat ~/.config/water-delivery/merchant-token'` 读取。请勿发送到聊天、提交到 Git 或写入链接。页面只在当前会话内存中保存输入的凭证。
+微信模式使用老板本人扫码确认，旧的共享网页密钥不能登录。已设置老板的水站无需重新绑定。入口和操作步骤见[登录与订单核实](station.md#登录与订单核实)。
+
+新装服务先完成下面的微信配置，在小程序中由负责人登录一次，核对「我的」中的 12 位会员编号。仅在尚未设置任何老板时，由服务器管理员在可信终端运行以下一次性命令，按提示从标准输入填写编号。该命令不会启动新 HTTP 服务。已有老板时会拒绝操作。
+
+```sh
+sudo systemd-run --quiet --collect --pipe --wait --uid=water-delivery \
+  --property=EnvironmentFile=/etc/water-delivery/server.env \
+  --property=EnvironmentFile=/etc/water-delivery/wechat.env \
+  /srv/water-delivery/app/current/water -c /etc/water-delivery/config.yaml -init-owner
+```
+
+从 0.4.0 升级的 Oracle 站点将 `deploy/oracle/water.conf` 与 `deploy/oracle/enable-security.sh` 一起上传至私有暂存目录，核对摘要后在该目录执行 `sudo bash ./enable-security.sh`。脚本检查原配置、备份、执行 `nginx -t`，只更新送水站点和服务代理设置。随下次服务启动读取本机代理设置和禁用首次自动授权的默认值。原配置若有自定义改动，先合并再验证。
+
+站点访问日志只保留时间、请求编号、方法、路由分类、状态、响应字节和耗时。历史日志和 Cloudflare 的日志策略另行管理。Nginx 只从 [Cloudflare 列出的来源网段](https://www.cloudflare.com/ips/)接受访客地址，维护时核对网段变化。动态服务按来源控制请求速率，微信支付通知不使用同一访客配额。数据库配置、媒体和其他站点不由此脚本修改。
 
 默认 `catalog` 模式允许浏览商品，关闭顾客登录和下单。配置微信时，在小程序后台将 request 和 downloadFile 合法域名设为 `https://water.byterunning.cn`。在服务器使用 `sudoedit /etc/water-delivery/wechat.env` 填写以下变量，保持 root 所有且权限为 0600。AppSecret 不能写入前端、仓库或工作流。
 
@@ -127,7 +140,7 @@ WECHAT_APP_SECRET=REPLACE_WITH_SERVER_SECRET
 AUTH_MODE=wechat
 ```
 
-执行 `sudo systemctl restart water-delivery` 后检查 `/healthz` 与 `/api/v1/catalog`，确认 `orderingEnabled` 符合预期。需要临时关闭顾客入口时，设为 `AUTH_MODE=catalog` 并重启，商家仍能处理已有订单。正式上架还需根据水站主体、商品与实际经营范围核对服务类目、备案、隐私指引及审核状态。
+执行 `sudo systemctl restart water-delivery` 后检查 `/healthz` 与 `/api/v1/catalog`，确认 `orderingEnabled` 符合预期。需要临时关闭顾客入口时，设为 `AUTH_MODE=catalog` 并重启。该模式也会关闭网页管理登录，请提前处理在途订单。正式上架还需根据水站主体、商品与实际经营范围核对服务类目、备案、隐私指引及审核状态。
 
 ```sh
 ssh oracle 'systemctl is-active water-delivery nginx postgresql redis-server'

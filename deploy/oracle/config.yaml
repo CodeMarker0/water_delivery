@@ -1,4 +1,4 @@
-# EnvironmentFile carries DB_PASSWORD and MERCHANT_TOKEN. AUTH_MODE may be
+# EnvironmentFile carries DB_PASSWORD. AUTH_MODE may be
 # overridden only after the app's separate WeChat account is configured.
 env_file: ""
 server:
@@ -18,9 +18,22 @@ database:
 redis:
   addr: 127.0.0.1:6379
   db: 5
+security:
+  orders_per_minute: 10
+  open_orders: 10
+  daily_cancellations: 10
+  review_barrels: 24
+  review_amount_fen: 100000
+  login_per_minute: 60
+  user_per_minute: 300
+  quotes_per_minute: 60
+  phone_per_minute: 6
+  visit_days: 180
+  trust_local_proxy: true
+
 auth:
   mode: catalog
-  first_user_admin: true
+  first_user_admin: false
 storage:
   product_image_dir: /srv/water-delivery/media/products
   # Optional. Override via the root-owned EnvironmentFile.

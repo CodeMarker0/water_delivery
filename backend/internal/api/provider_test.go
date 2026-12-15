@@ -47,7 +47,7 @@ func TestNoticeDelivery(t *testing.T) {
 	s := setup(t)
 	ctx := context.Background()
 	owner, buyer := s.login(t).Token, s.login(t).Token
-	code := s.grant(t, owner, "owner", "测试店主")
+	code := s.grant(t, &owner, "owner", "测试店主")
 	svc := shop.New(s.db)
 	svc.Now = func() time.Time { return time.Date(2026, 12, 13, 1, 45, 0, 0, time.UTC) }
 	a := &API{cfg: s.cfg, cache: s.cache, shop: svc}

@@ -39,6 +39,7 @@ type MemberOverview struct {
 	Settled     int64  `json:"settled"`
 	LastOrder   int64  `json:"lastOrder"`
 	Blocked     bool   `json:"blocked"`
+	Suspended   bool   `json:"suspended"`
 	Remark      string `json:"remark"`
 }
 
@@ -59,11 +60,11 @@ func directory(db *gorm.DB) *gorm.DB {
 	return db.Table("members AS m").
 		Joins("JOIN customers AS c ON c.id=m.customer_id").
 		Joins("LEFT JOIN addresses AS a ON a.customer_id=c.id AND a.id=c.default_address_id").
-		Joins("LEFT JOIN member_preferences AS pref ON pref.customer_id=m.customer_id")
+		Joins("LEFT JOIN member_preferences AS pref ON pref.customer_id=m.customer_id").Joins("LEFT JOIN staff_accesses AS sa ON sa.customer_id=m.customer_id")
 }
 
 func memberFields(db *gorm.DB, now int64) *gorm.DB {
-	return db.Select(`m.customer_id,m.code,m.role,m.name,m.created_at AS joined,
+	return db.Select(`m.customer_id,m.code,m.role,m.name,m.created_at AS joined, COALESCE(sa.suspended,FALSE) AS suspended,
 		COALESCE((SELECT MAX(v.last_seen) FROM member_visits v WHERE v.customer_id=m.customer_id),0) AS last_visit,
 		m.principal+m.gift AS balance,COALESCE(pref.order_blocked,FALSE) AS blocked,
 		COALESCE(pref.remark,'') AS remark,COALESCE(a.name,'') AS contact_name,
@@ -153,6 +154,9 @@ func (s *Service) ManageMember(ctx context.Context, actor Scope, code string, in
 	}
 	if !memberCode.MatchString(code) || (in.ExpectedRole != RoleCustomer && in.ExpectedRole != RoleCourier && in.ExpectedRole != RoleOwner) {
 		return Invalid
+	}
+	if in.Action == "suspend" || in.Action == "resume" || in.Action == "revoke" {
+		return s.staffControl(ctx, actor, code, in)
 	}
 	if in.Action == "role" {
 		sensitive := in.Role == RoleOwner || in.ExpectedRole == RoleOwner

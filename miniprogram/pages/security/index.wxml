@@ -1,0 +1,41 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'登录与安全'}}" />
+<view class="page-body manage">
+  <view wx:if="{{!ready}}" class="empty"><view>{{error || '正在核对工作台权限…'}}</view>
+    <button wx:if="{{error}}" class="secondary" bindtap="reload">重新加载</button>
+  </view>
+  <block wx:else>
+    <view class="group connect">
+      <view class="device"><view class="monitor"></view></view>
+      <view wx:if="{{preview}}">
+        <view class="headline">{{preview.login ? '确认网页登录' : '确认网页操作'}}</view>
+        <view class="caption">{{preview.browser}}</view>
+        <view class="pair digit">{{preview.display}}</view>
+        <view class="description">{{preview.summary}}</view>
+        <view class="caption warning">请核对网页上的配对码和操作内容。若非本人发起，请拒绝。</view>
+        <button class="primary" bindtap="decide" data-choice="allow" disabled="{{busy}}" loading="{{busy}}">{{preview.login ? '允许登录' : '确认本次操作'}}</button>
+        <button class="decline" bindtap="decide" data-choice="deny" disabled="{{busy}}">拒绝</button>
+      </view>
+      <view wx:else>
+        <view class="headline">连接网页后台</view>
+        <view class="caption">用此处的扫一扫，扫描电脑上显示的二维码。</view>
+        <button class="primary" bindtap="scan" disabled="{{busy}}" hover-class="squish">扫一扫</button>
+        <view class="row manual">
+          <input class="fill digit" placeholder="或输入 12 位配对码" value="{{code}}" maxlength="16" bindinput="input" disabled="{{busy}}" bindconfirm="inspect" confirm-type="done" />
+          <button class="blue" bindtap="inspect" disabled="{{busy}}" loading="{{busy}}">核对</button>
+        </view>
+      </view>
+    </view>
+    <view class="hint caption" wx:if="{{!preview}}">仅在自己打开的清屿送水后台登录。二维码和配对码 2 分钟有效，请勿转发。</view>
+    <view class="manage-title">安全记录</view>
+    <view class="group">
+      <view wx:if="{{empty}}" class="manage-empty">暂无安全记录</view>
+      <view wx:for="{{events}}" wx:key="id" class="cell event">
+        <view class="split"><text class="strong">{{item.action}}</text><text class="caption digit">{{item.time}}</text></view>
+        <view class="caption">{{item.actor}}</view>
+        <view wx:if="{{item.target}}" class="caption truncate">对象 {{item.target}}</view>
+      </view>
+    </view>
+    <button class="blue more" wx:if="{{more}}" bindtap="more">加载更多</button>
+  </block>
+</view>

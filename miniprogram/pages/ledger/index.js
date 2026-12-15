@@ -30,9 +30,10 @@ Page({
     const offset = more === true ? this.data.rows.length : 0
     this.setData({ loading: true, error: '' })
     try {
-      const path = '/staff/entries?category=' + categories[index].id + '&from=' + from + '&to=' + to +
-        '&ref=' + encodeURIComponent(ref.trim()) + '&offset=' + offset + '&limit=30'
-      const data = await remote.fetchData(path)
+      const query = ref.trim()
+      const path = '/staff/entries' + (query ? '/search' : '') + '?category=' + categories[index].id +
+        '&from=' + from + '&to=' + to + '&offset=' + offset + '&limit=30'
+      const data = await remote.fetchData(path, query ? { method: 'POST', data: { query } } : {})
       if (this.request !== request) return
       const rows = (offset ? this.data.rows : []).concat(data.entries.map(displayEntry))
       this.setData({ rows, empty: rows.length === 0, more: data.entries.length === 30 })

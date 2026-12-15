@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,9 +136,14 @@ func (a *API) login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	perm, err := a.shop.Access(ctx, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	result.Token = secret()
 	result.ExpiresIn = int(sessionLifetime / time.Second)
-	err = a.cache.Set(ctx, a.sessionKey(result.Token), id, sessionLifetime).Err()
+	err = a.cache.Set(ctx, a.sessionKey(result.Token), strconv.FormatUint(id, 10)+":"+perm.Version, sessionLifetime).Err()
 	if err != nil {
 		reject(c, 503, "session_unavailable", "登录服务暂时不可用")
 		return
@@ -160,7 +166,7 @@ func (a *API) visit(c *gin.Context) {
 func (a *API) sessionKey(token string) string {
 	// Customer IDs are local to a database. A driver or DSN change must invalidate old sessions.
 	namespace := digest(a.cfg.DBDriver + "\x00" + a.cfg.DBDSN + "\x00" + a.cfg.AppID)
-	return "water:v1:" + a.cfg.AuthMode + ":" + namespace + ":" + digest(token)
+	return "water:v2:" + a.cfg.AuthMode + ":" + namespace + ":" + digest(token)
 }
 
 func bearer(c *gin.Context) string {
@@ -178,26 +184,42 @@ func (a *API) customer(c *gin.Context) {
 		reject(c, 401, "unauthorized", "请先登录")
 		return
 	}
-	id, err := a.cache.Get(c.Request.Context(), a.sessionKey(token)).Uint64()
+	raw, err := a.cache.Get(c.Request.Context(), a.sessionKey(token)).Result()
 	if errors.Is(err, redis.Nil) {
 		reject(c, 401, "unauthorized", "登录已过期")
 		return
 	}
-	if err != nil || id == 0 {
+	if err != nil {
 		reject(c, 503, "session_unavailable", "登录服务暂时不可用")
 		return
 	}
-	c.Set("scope", shop.Scope{CustomerID: id})
+	uid, version, ok := strings.Cut(raw, ":")
+	id, err := strconv.ParseUint(uid, 10, 64)
+	if err != nil || !ok || id == 0 {
+		reject(c, 401, "unauthorized", "请重新登录")
+		return
+	}
+	p, err := a.shop.Access(c.Request.Context(), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if version != p.Version {
+		_ = a.cache.Del(c.Request.Context(), a.sessionKey(token))
+		reject(c, 401, "session_rotated", "权限已更新，请重新登录")
+		return
+	}
+	c.Set("scope", shop.Scope{CustomerID: id, AccessVersion: version})
 	c.Next()
 }
 
 func (a *API) merchant(c *gin.Context) {
 	token := bearer(c)
-	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(a.cfg.MerchantToken)) != 1 {
-		reject(c, 401, "unauthorized", "请使用水站管理凭证")
+	if a.cfg.AuthMode == "dev" && token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(a.cfg.MerchantToken)) == 1 {
+		c.Set("scope", shop.Scope{Merchant: true})
+	} else if !a.webSession(c, token) {
 		return
 	}
-	c.Set("scope", shop.Scope{Merchant: true})
 	c.Next()
 }
 

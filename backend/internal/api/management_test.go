@@ -91,8 +91,8 @@ func TestDisabledFirstAdmin(t *testing.T) {
 func TestOwnerDirectory(t *testing.T) {
 	s := setup(t)
 	owner, courier, buyer := s.login(t).Token, s.login(t).Token, s.login(t).Token
-	self := s.grant(t, owner, "owner", "负责人")
-	s.grant(t, courier, "courier", "配送员")
+	self := s.grant(t, &owner, "owner", "负责人")
+	s.grant(t, &courier, "courier", "配送员")
 	code := s.member(t, buyer).Member.Code
 	addr := s.address(t, buyer)
 	path := "/staff/members/" + code
@@ -136,12 +136,16 @@ func TestOwnerDirectory(t *testing.T) {
 	edit := gin.H{"action": "role", "name": "新配送员", "role": "courier", "expectedRole": "customer"}
 	s.check(t, 204, "PUT", path, owner, "", edit, nil)
 	s.check(t, 409, "PUT", path, owner, "", edit, nil)
+	s.check(t, 401, "GET", "/staff/orders", buyer, "", nil, nil)
+	s.reLogin(t, &buyer)
 	s.check(t, 200, "GET", "/staff/orders", buyer, "", nil, nil)
 	edit["expectedRole"] = "courier"
 	edit["role"] = "owner"
 	s.check(t, 400, "PUT", path, owner, "", edit, nil)
 	edit["confirmCode"] = code
 	s.check(t, 204, "PUT", path, owner, "", edit, nil)
+	s.check(t, 401, "GET", "/staff/summary", buyer, "", nil, nil)
+	s.reLogin(t, &buyer)
 	s.check(t, 200, "GET", "/staff/summary", buyer, "", nil, nil)
 	edit["expectedRole"] = "owner"
 	edit["role"] = "customer"
@@ -149,6 +153,8 @@ func TestOwnerDirectory(t *testing.T) {
 	s.check(t, 403, "PUT", "/staff/members/"+self, owner, "", edit, nil)
 	edit["confirmCode"] = code
 	s.check(t, 204, "PUT", path, owner, "", edit, nil)
+	s.check(t, 401, "GET", "/staff/summary", buyer, "", nil, nil)
+	s.reLogin(t, &buyer)
 	s.check(t, 403, "GET", "/staff/summary", buyer, "", nil, nil)
 	s.check(t, 400, "PUT", "/merchant/team", s.merchant, "", shop.Employee{Code: self, Role: "customer"}, nil)
 }
@@ -171,7 +177,7 @@ func TestStockLifecycle(t *testing.T) {
 	s := setup(t)
 	resetStationState(t, s)
 	owner, buyer := s.login(t).Token, s.login(t).Token
-	s.grant(t, owner, "owner", "老板")
+	s.grant(t, &owner, "owner", "老板")
 	id := fixtureSKU(t, s, owner, 1, nil)
 	addr := s.address(t, buyer)
 	product := func() shop.Product {
@@ -245,7 +251,7 @@ func TestCompetingCustomersStock(t *testing.T) {
 	s := setup(t)
 	resetStationState(t, s)
 	owner := s.login(t).Token
-	s.grant(t, owner, "owner", "负责人")
+	s.grant(t, &owner, "owner", "负责人")
 	id := fixtureSKU(t, s, owner, 1, nil)
 	s.check(t, 204, "PUT", "/staff/inventory", owner, "", gin.H{"enabled": true}, nil)
 	const n = 6
@@ -278,8 +284,8 @@ func TestCompetingCustomersStock(t *testing.T) {
 func TestManagementReport(t *testing.T) {
 	s := setup(t)
 	owner, courier, buyer := s.login(t).Token, s.login(t).Token, s.login(t).Token
-	s.grant(t, owner, "owner", "店主")
-	code := s.grant(t, courier, "courier", "阿林")
+	s.grant(t, &owner, "owner", "店主")
+	code := s.grant(t, &courier, "courier", "阿林")
 	addr := s.address(t, buyer)
 	var order shop.Order
 	s.check(t, 201, "POST", "/orders", buyer, secret(), gin.H{"items": gin.H{"island": 2}, "returns": 1, "slotId": "soon", "addressId": addr, "expectedTotal": 6600}, &order)
@@ -308,7 +314,7 @@ func TestProductImages(t *testing.T) {
 	service.Now = func() time.Time { return time.Date(2026, 12, 13, 1, 45, 0, 0, time.UTC) }
 	s.router = New(s.cfg, service, s.cache)
 	owner, buyer := s.login(t).Token, s.login(t).Token
-	s.grant(t, owner, "owner", "店主")
+	s.grant(t, &owner, "owner", "店主")
 	upload := func(role, token string, b []byte, status int) string {
 		r := httptest.NewRequest("POST", "/api/v1/"+role+"/product-images", bytes.NewReader(b))
 		r.Header.Set("Authorization", "Bearer "+token)

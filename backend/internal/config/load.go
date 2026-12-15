@@ -24,7 +24,18 @@ type Options struct {
 }
 
 var bindings = map[string]string{
-	"server.addr": "HTTP_ADDR", "server.host": "HTTP_HOST", "server.port": "HTTP_PORT", "server.mode": "GIN_MODE",
+	"security.orders_per_minute":   "WATER_ORDERS_PER_MINUTE",
+	"security.open_orders":         "WATER_OPEN_ORDERS",
+	"security.daily_cancellations": "WATER_DAILY_CANCELLATIONS",
+	"security.review_barrels":      "WATER_REVIEW_BARRELS",
+	"security.review_amount_fen":   "WATER_REVIEW_AMOUNT_FEN",
+	"security.login_per_minute":    "WATER_LOGIN_PER_MINUTE",
+	"security.user_per_minute":     "WATER_USER_PER_MINUTE",
+	"security.quotes_per_minute":   "WATER_QUOTES_PER_MINUTE",
+	"security.phone_per_minute":    "WATER_PHONE_PER_MINUTE",
+	"security.visit_days":          "WATER_VISIT_DAYS",
+	"security.trust_local_proxy":   "WATER_TRUST_LOCAL_PROXY",
+	"server.addr":                  "HTTP_ADDR", "server.host": "HTTP_HOST", "server.port": "HTTP_PORT", "server.mode": "GIN_MODE",
 	"database.driver": "DB_DRIVER", "database.dsn": "DB_DSN", "database.host": "DB_HOST", "database.port": "DB_PORT",
 	"database.username": "DB_USERNAME", "database.password": "DB_PASSWORD", "database.dbname": "DB_NAME",
 	"database.sslmode": "DB_SSLMODE", "database.max_open_conns": "DB_MAX_OPEN_CONNS",
