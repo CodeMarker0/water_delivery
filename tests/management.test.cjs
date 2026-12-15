@@ -169,8 +169,22 @@ test('reports respect Shanghai day boundaries and highlight exactly the selected
   assert.deepEqual(period('week', now), { from: '2026-12-26', to: '2027-01-01' })
   assert.equal(period('yesterday', now).from, '2026-12-31')
   const p = page('report')
-  p.days = [{ date: '2026-12-31', orders: 2, sales: 0 }, { date: '2027-01-01', orders: 4, sales: 4500 }]
+  p.days = [{ date: '2026-12-31', orders: 2, sales: 0, visitors: 4 }, { date: '2027-01-01', orders: 4, sales: 4500, visitors: 0 }]
   const graph = p.graph('orders', 0)
   assert.deepEqual(graph.bars.map(b => [b.height, b.active]), [[50, true], [100, false]])
   assert.match(p.graph('sales', 1).focus, /¥45/)
+  assert.equal(p.graph('visitors', 0).focus, '12-31　4 位访客')
+  assert.deepEqual(p.graph('visitors', 1).bars.map(b => b.height), [100, 0])
+})
+
+test('anonymous-looking visitors have distinct labels and truthful local timestamps', () => {
+  const base = { code: 'TESTCLIENTAA', role: 'customer', orderCount: 0, settled: 0, balance: 2000, joined: Date.parse('2026-12-31T16:01:00Z') }
+  const m = displayMember({ ...base, lastVisit: base.joined + 60000 })
+  assert.equal(m.label, '会员 NTAA')
+  assert.equal(m.initial, '')
+  assert.equal(m.joinedText, '2027-01-01 00:01')
+  assert.equal(m.lastVisitText, '2027-01-01 00:02')
+  assert.equal(m.balanceText, '20')
+  assert.equal(m.lastText, '暂无订单')
+  assert.equal(displayMember(base).lastVisitText, '暂无记录')
 })

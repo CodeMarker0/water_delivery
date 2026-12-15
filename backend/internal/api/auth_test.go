@@ -19,7 +19,7 @@ func TestCatalogOnlyDisablesAllCustomerAccess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	s := testAPI{router: New(config.Config{AuthMode: "catalog", MerchantToken: secret()}, nil, nil)}
 	for _, route := range [][2]string{
-		{"POST", "/session"}, {"DELETE", "/session"}, {"GET", "/addresses"},
+		{"POST", "/session"}, {"DELETE", "/session"}, {"POST", "/visits"}, {"POST", "/me/phone"}, {"GET", "/addresses"},
 		{"GET", "/orders"}, {"POST", "/orders/quote"}, {"POST", "/orders"},
 		{"POST", "/orders/123/cancel"}, {"POST", "/orders/123/receive"},
 	} {

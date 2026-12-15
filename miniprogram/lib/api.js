@@ -47,6 +47,7 @@ function send(host, path, method, data, headers, binary = false) {
 
 function wechatCode() {
   return new Promise((resolve, reject) => wx.login({
+    timeout: 10000,
     success(result) {
       if (result.code) resolve({ code: result.code })
       else reject(new Error('微信登录失败'))
@@ -60,8 +61,26 @@ async function authenticate(host) {
   const deviceKey = 'qingyu.device.v1'
   const credentials = local ? { deviceKey: wx.getStorageSync(deviceKey) || '' } : await wechatCode()
   const response = await send(host, '/session', 'POST', credentials, {})
+  if (!response || !response.token) throw new Error('登录服务暂不可用')
   if (local && response.deviceKey) wx.setStorageSync(deviceKey, response.deviceKey)
   return response.token
+}
+
+function sessionFor(host) {
+  if (!sessions[host]) {
+    const session = authenticate(host).catch(error => {
+      if (sessions[host] === session) delete sessions[host]
+      throw error
+    })
+    sessions[host] = session
+  }
+  return sessions[host]
+}
+
+// Warm the same login used by private requests. Keep the token inside this module.
+async function signIn() {
+  const host = origin()
+  if (host) await sessionFor(host)
 }
 
 // Share one login among concurrent requests, and try an expired session only once.
@@ -71,13 +90,14 @@ async function request(path, options = {}) {
   const headers = key ? { 'Idempotency-Key': key } : {}
   if (publicAccess) return send(host, path, method, data, headers, binary)
   for (let retry = 0; retry < 2; retry++) {
-    if (!sessions[host]) sessions[host] = authenticate(host)
-    const session = sessions[host]
+    const session = sessionFor(host)
     try {
       const token = await session
       return await send(host, path, method, data, { ...headers, Authorization: 'Bearer ' + token }, binary)
     } catch (error) {
-      if ((error.status === 401 || !error.status || error.status >= 500) && sessions[host] === session) delete sessions[host]
+      // Session acquisition clears its own rejected promise. A transient
+      // network or feature failure does not expire an otherwise valid token.
+      if (error.status === 401 && sessions[host] === session) delete sessions[host]
       if (error.status !== 401 || retry) throw error
     }
   }
@@ -94,4 +114,4 @@ async function switchMode(next) {
 
 const switchLocal = enable => switchMode(enable ? 'local' : 'demo')
 const signedIn = () => !!sessions[origin()]
-module.exports = { origin, request, canSwitch, switchMode, mode, switchLocal, signedIn }
+module.exports = { origin, request, canSwitch, switchMode, mode, switchLocal, signedIn, signIn }

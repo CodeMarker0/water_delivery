@@ -25,6 +25,7 @@
 .initial { width: 86rpx; height: 86rpx; border-radius: 50%; flex: none; background: #eef2f8; color: #45546c; font-size: 36rpx; font-weight: 550; margin-right: 21rpx; }
 .initial.owner { color: #1056bf; background: #e3efff; }
 .initial.courier { color: #16674b; background: #dff3ea; }
+.initial image { width: 55%; height: 55%; }
 .role-label { flex: none; display: inline-block; margin-left: 13rpx; font-size: 22rpx; color: var(--gray); }
 .role-label.owner { color: #1767ce; }
 .role-label.courier { color: #047458; }

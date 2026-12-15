@@ -5,7 +5,6 @@ const { currentAddress } = require('../../lib/store')
 const { metrics, go } = require('../../lib/ui')
 const { deliveryDays } = require('../../lib/time')
 const remote = require('../../lib/remote')
-const api = require('../../lib/api')
 
 Page({
   data: {
@@ -26,17 +25,24 @@ Page({
     if (remote.enabled()) return this.loadShop()
     this.renderShop(deliveryDays())
   },
+  onHide() { this.request = null },
+  onUnload() { this.request = null },
   async loadShop() {
+    const request = this.request = {}
     this.setData({ error: '', loading: !this.data.address && !this.data.ready })
     try {
       const days = await remote.loadCatalog()
+      if (this.request !== request) return
       this.renderShop(days)
-      // The public storefront must also work before the customer signs in.
-      if (!remote.catalogOnly() && api.signedIn()) {
-        remote.addresses().then(() => this.setData({ address: currentAddress() })).catch(() => {})
-      }
+      // Retry a failed background sign-in on a later visit to the storefront.
+      // Catalog-only and offline users never create a customer account.
+      if (!remote.catalogOnly()) remote.visit(false).then(async signedIn => {
+        if (!signedIn || this.request !== request) return
+        await remote.addresses()
+        if (this.request === request) this.setData({ address: currentAddress() })
+      }).catch(() => {})
     } catch (error) {
-      this.setData({ loading: false, error: error.message })
+      if (this.request === request) this.setData({ loading: false, error: error.message })
     }
   },
   renderShop(days) {

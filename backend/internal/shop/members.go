@@ -32,6 +32,7 @@ type MemberOverview struct {
 	Masked      string `json:"masked"`
 	Role        string `json:"role"`
 	Joined      int64  `json:"joined"`
+	LastVisit   int64  `json:"lastVisit"`
 	Balance     int64  `json:"balance"`
 	CouponCount int64  `json:"couponCount"`
 	OrderCount  int64  `json:"orderCount"`
@@ -63,6 +64,7 @@ func directory(db *gorm.DB) *gorm.DB {
 
 func memberFields(db *gorm.DB, now int64) *gorm.DB {
 	return db.Select(`m.customer_id,m.code,m.role,m.name,m.created_at AS joined,
+		COALESCE((SELECT MAX(v.last_seen) FROM member_visits v WHERE v.customer_id=m.customer_id),0) AS last_visit,
 		m.principal+m.gift AS balance,COALESCE(pref.order_blocked,FALSE) AS blocked,
 		COALESCE(pref.remark,'') AS remark,COALESCE(a.name,'') AS contact_name,
 		CASE WHEN a.phone IS NULL THEN '' ELSE CONCAT(LEFT(a.phone,3),' **** ',RIGHT(a.phone,4)) END AS masked,

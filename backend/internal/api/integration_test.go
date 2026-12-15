@@ -129,12 +129,18 @@ func (s *testAPI) login(t *testing.T) loginResult {
 	if len(user.Token) != 64 || len(user.DeviceKey) != 64 {
 		t.Fatal("missing credentials")
 	}
-	subject := digest("dev:" + user.DeviceKey)
+	s.cleanupLogin(t, user, digest("dev:"+user.DeviceKey))
+	return user
+}
+
+func (s *testAPI) cleanupLogin(t *testing.T, user loginResult, subject string) {
+	t.Helper()
 	t.Cleanup(func() {
 		userIDs := s.db.Model(&shop.Customer{}).Select("id").Where("subject = ?", subject)
 		myOrders := s.db.Model(&shop.Order{}).Select("id").Where("customer_id IN (?)", userIDs)
 		codes := s.db.Model(&shop.Member{}).Select("code").Where("customer_id IN (?)", userIDs)
 		for _, err := range []error{
+			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberVisit{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberPreference{}).Error,
 			s.db.Where("reference IN (?) OR actor IN (?)", myOrders, codes).Delete(&shop.StockMovement{}).Error,
 			s.db.Where("member IN (?) OR actor IN (?) OR reference IN (?)", codes, codes, myOrders).Delete(&shop.Entry{}).Error,
@@ -154,7 +160,6 @@ func (s *testAPI) login(t *testing.T) loginResult {
 			}
 		}
 	})
-	return user
 }
 
 func TestPublicCatalog(t *testing.T) {

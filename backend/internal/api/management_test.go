@@ -292,6 +292,7 @@ func TestManagementReport(t *testing.T) {
 	var report shop.Report
 	s.check(t, 200, "GET", "/staff/report?from=2026-12-12&to=2026-12-13", owner, "", nil, &report)
 	if len(report.Days) != 2 || report.Days[1].Orders != 1 || report.Days[1].Sales != 6600 || report.Summary.Deposits != 3000 || report.CollectedOnSales != 6600 ||
+		report.Visitors != 3 || report.OrderingVisitors != 1 || report.Days[0].Visitors != 0 || report.Days[1].Visitors != 3 ||
 		len(report.Products) != 1 || report.Products[0].Gross != 3600 || report.Products[0].Quantity != 2 || report.Units != 2 || report.Customers != 1 ||
 		report.Delivered != 1 || len(report.Couriers) != 1 || report.Couriers[0].Code != code || report.Couriers[0].Returned != 1 {
 		t.Fatalf("wrong report %+v", report)

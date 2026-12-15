@@ -1,6 +1,6 @@
 # 清屿送水后端
 
-服务使用 Go 1.25、Gin、GORM 和 go-redis。默认开发库是 PostgreSQL，MySQL 使用相同的模型和业务代码。Redis 只保存限时登录会话，数据库承担订单去重和状态一致性检查。
+服务使用 Go 1.25、Gin、GORM 和 go-redis。默认开发库是 PostgreSQL，MySQL 使用相同的模型和业务代码。Redis 保存限时登录会话、微信接口令牌和短期去重标记等。数据库承担订单去重和状态一致性检查。
 
 ## 本机启动
 
@@ -49,6 +49,7 @@ go build -o water ./backend
 | `MERCHANT_TOKEN` | 商家管理凭证，建议生成 32 个随机字节并用十六进制表示 |
 | `AUTH_MODE` | `dev` 仅接受回环地址监听，`wechat` 需要正式微信凭证，`catalog` 只开放商品与受保护的商家接口 |
 | `WECHAT_APP_ID`、`WECHAT_APP_SECRET` | 微信登录配置，仅供服务端读取 |
+| `WECHAT_PHONE_ENABLED` | 对应 `wechat.phone_enabled`，默认关闭，仅限微信登录模式。启用前检查[取号条件](../deploy/station.md#会员访问和收货电话) |
 | `AUTO_MIGRATE` | 开发环境启用 GORM AutoMigrate，正式运行建议使用经过审查的版本化迁移 |
 | `SEED_CATALOG` | 按商品编号补齐 6 条初始数据，保留已有价格和上下架设置 |
 | `TEST_DB_DSN`、`TEST_DB_DRIVER` | 独立集成测试库及其驱动，测试库名必须以 `_test` 结尾 |
@@ -91,8 +92,10 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/catalog` | 公开商品、计价规则、服务器时间和当前可用时段 |
-| POST | `/session` | 开发首次发送 `{}`，以后发送 `{"deviceKey":"…"}`。微信模式发送 `{"code":"…"}` |
+| GET | `/catalog` | 公开商品、计价规则、服务器时间、时段及 `orderingEnabled` 和 `phoneEnabled` 能力开关 |
+| POST | `/session` | 开发首次发送 `{}`，以后发送 `{"deviceKey":"…"}`。微信模式发送 `{"code":"…"}`。成功后记录本次访问 |
+| POST | `/visits` | 已有会话回到前台，无需传参，使用服务端时间与当前会员编号，成功返回 204 |
+| POST | `/me/phone` | 发送 `{"code":"…"}`，仅接受用户点击同意后取得的一次性取号凭证，成功返回 `{"phone":"…"}`，不会写入地址 |
 | DELETE | `/session` | 注销当前会话，默认有效期 7 天 |
 | GET / POST | `/addresses` | 地址列表或新增地址。首条自动设为默认 |
 | PUT / DELETE | `/addresses/:id` | 仅允许修改或删除自己的地址 |
@@ -111,8 +114,8 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | POST | `/merchant/orders/:id/complete`、`/merchant/orders/:id/cancel` | 确认送达、取消未完成订单 |
 | POST | `/merchant/orders/:id/assign`、`/merchant/orders/:id/collect` | 按员工编号指派，或确认一笔已送达订单的到付收款 |
 | GET / PUT | `/merchant/team` | 读取员工或按 `code`、`name`、`role` 调整授权 |
-| GET / PUT | `/merchant/members`、`/merchant/members/:code` | 分页查会员、查看详情、按 `expectedRole` 修改角色、备注和下单权限 |
-| GET | `/merchant/report?from=YYYY-MM-DD&to=YYYY-MM-DD` | 每日变化、支付构成、销量、配送表现，最多 93 天 |
+| GET / PUT | `/merchant/members`、`/merchant/members/:code` | 分页查会员及详情，含注册 `joined`、最近访问 `lastVisit`（0 表示暂无记录）、已结清消费、订单数与余额。按 `expectedRole` 修改角色、备注和下单权限 |
+| GET | `/merchant/report?from=YYYY-MM-DD&to=YYYY-MM-DD` | 期间去重访客 `visitors`、下单访客 `orderingVisitors`、每日变化、支付构成、销量与配送表现，最多 93 天 |
 | PUT | `/merchant/inventory` | 全店开关，提交布尔值 `enabled`，初始关闭 |
 | PUT | `/merchant/inventory/:id` | 盘点提交 `tracked`、`quantity` 与当前 `version`，不限量时省去数量。过期写入返回 409 |
 | GET | `/merchant/inventory/:id/history` | 按时间倒序查看盘点、订单扣减和取消返还 |

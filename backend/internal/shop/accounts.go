@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -76,6 +77,18 @@ func (s *Service) SignIn(ctx context.Context, subject, recipient string, firstAd
 	return id, err
 }
 
+func (s *Service) RecordVisit(ctx context.Context, id uint64) error {
+	now := s.Now().In(location)
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	row := MemberVisit{CustomerID: id, VisitDay: midnight.UnixMilli(), LastSeen: now.UnixMilli()}
+	return s.DB.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "customer_id"}, {Name: "visit_day"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"last_seen": gorm.Expr("GREATEST(member_visits.last_seen, ?)", row.LastSeen),
+		}),
+	}).Create(&row).Error
+}
+
 func notFound(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Missing
@@ -115,12 +128,14 @@ type AddressInput struct {
 
 var phone = regexp.MustCompile("^1[3-9][0-9]{9}$")
 
+func ValidDeliveryPhone(number string) bool { return phone.MatchString(number) }
+
 func (c *Contact) validate() error {
 	c.Name = strings.TrimSpace(c.Name)
 	c.Phone = strings.TrimSpace(c.Phone)
 	c.Area = strings.TrimSpace(c.Area)
 	c.Room = strings.TrimSpace(c.Room)
-	if !phone.MatchString(c.Phone) || c.Name == "" || c.Area == "" || c.Room == "" ||
+	if !ValidDeliveryPhone(c.Phone) || c.Name == "" || c.Area == "" || c.Room == "" ||
 		!validText(c.Name, 15) || !validText(c.Area, 40) || !validText(c.Room, 60) {
 		return Invalid
 	}

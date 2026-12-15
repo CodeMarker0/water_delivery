@@ -9,6 +9,7 @@
     <view class="cell">
       <text class="field-label">手机号码</text>
       <input class="fill" placeholder="11 位手机号码" type="number" maxlength="11" value="{{form.phone}}" data-field="phone" bindinput="field" />
+      <button wx:if="{{canUsePhone}}" class="phone-fill" open-type="getPhoneNumber" bindgetphonenumber="fillPhone" loading="{{gettingPhone}}" disabled="{{saving || gettingPhone}}" hover-class="pressed">{{gettingPhone ? '取号中' : '微信填入'}}</button>
     </view>
   </view>
   <view class="group">
@@ -33,8 +34,8 @@
       <switch checked="{{isDefault}}" color="#087af6" disabled="{{only}}" bindchange="toggle" />
     </view>
   </view>
-  <view class="address-notice muted">{{online ? '地址将保存到送水服务，用于订单配送。' : '演示地址只保存在本机，请使用虚构信息体验。'}}</view>
+  <view class="address-notice muted">{{online ? (canUsePhone ? '可手动填写或使用微信手机号。确认保存后，收货信息将用于订单配送。' : '地址将保存到送水服务，用于订单配送。') : '演示地址只保存在本机，请使用虚构信息体验。'}}</view>
   <button wx:if="{{editing}}" class="danger" hover-class="pressed" bindtap="remove">删除地址</button>
   <view class="footer-space"></view>
 </view>
-<view class="footer"><button class="primary tap" hover-class="squish" hover-stay-time="70" bindtap="save">{{saving ? '处理中…' : '保存地址'}}</button></view>
+<view class="footer"><button class="primary tap" hover-class="squish" hover-stay-time="70" disabled="{{saving || gettingPhone}}" bindtap="save">{{saving ? '处理中…' : '保存地址'}}</button></view>

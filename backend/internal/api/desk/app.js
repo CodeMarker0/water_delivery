@@ -22,6 +22,7 @@ const currency = fen => '¥' + (Number(fen || 0) / 100).toFixed(2).replace(/\.00
 const signed = n => n ? (n > 0 ? '+' : '−') + currency(Math.abs(n)) : '—'
 const iso = ms => new Date(ms + 28800000).toISOString()
 const date = ms => iso(ms).slice(5, 16).replace('T', ' ')
+const fullDate = ms => ms ? iso(ms).slice(0, 16).replace('T', ' ') : '暂无记录'
 const clock = ms => iso(ms).slice(11, 16)
 const empty = (label, help = '') => '<div class="empty"><strong>' + esc(label) + '</strong><p>' + esc(help) + '</p></div>'
 function cents(value) {
@@ -74,7 +75,8 @@ async function request(path, method = 'GET', data, key) {
 }
 function table(headers, rows, placeholder) {
   if (!rows.length) return empty(placeholder)
-  return '<table><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+  const heading = h => Array.isArray(h) ? esc(h[0]) + '<small>' + esc(h[1]) + '</small>' : esc(h)
+  return '<table><thead><tr>' + headers.map(h => '<th>' + heading(h) + '</th>').join('') +
     '</tr></thead><tbody>' + rows.map(row => '<tr>' + row.map(escaped => '<td>' + escaped + '</td>').join('') + '</tr>').join('') + '</tbody></table>'
 }
 function pager(id, count) {
@@ -94,13 +96,16 @@ function renderSummary(r) {
     ['本期抵扣',currency(r.spent)], ['本期退回',currency(r.refund)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')
 }
 function renderReport(r) {
-  const stats=[['下单会员',r.customers+' 人'],['新增会员',r.newMembers+' 人'],['已送达',r.delivered+' 单'],['取消订单',r.cancelled+' 单'],['订单均价',r.summary.salesCount?currency(Math.round(r.summary.sales/r.summary.salesCount)):'—']]
+  const rate=r.visitors?Math.round(1000*r.orderingVisitors/r.visitors)/10+'%':'—'
+  const stats=[['访问人数',r.visitors+' 人'],['下单访客',r.orderingVisitors+' 人'],['访客下单率',rate],['新增会员',r.newMembers+' 人'],
+    ['下单会员',r.customers+' 人'],['已送达',r.delivered+' 单'],['取消订单',r.cancelled+' 单'],['订单均价',r.summary.salesCount?currency(Math.round(r.summary.sales/r.summary.salesCount)):'—']]
   const goods=table(['商品','已结清件数','券前金额'],r.products.map(p=>['<b>'+esc(p.name)+'</b><small>'+esc(p.spec)+'</small>',p.quantity,currency(p.gross)]),'该时段暂无结清商品')
   const riders=table(['实际配送人','送达单数','件数','回收空桶'],r.couriers.map(c=>[esc(c.name||'历史配送'),c.orders,c.units,c.returned]),'该时段暂无配送记录')
-  const daily=r.days.length>1?'<details class="daily"><summary>查看每日订单与结清金额</summary><div class="panel scroll">'+
-    table(['日期','下单笔数','结清额'],r.days.slice().reverse().map(day=>[esc(day.date),day.orders,currency(day.sales)]),'暂无记录')+'</div></details>':''
+  const daily=r.days.length>1?'<details class="daily"><summary>查看每日访问、订单与结清金额</summary><div class="panel scroll">'+
+    table(['日期','访问人数','下单笔数','结清额'],r.days.slice().reverse().map(day=>[esc(day.date),day.visitors,day.orders,currency(day.sales)]),'暂无记录')+'</div></details>':''
   $('#report-detail').innerHTML='<div class="subhead"><h2>经营明细</h2></div>'+
     '<div class="line-items">'+stats.map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join('')+'</div>'+
+    '<p class="hint">访客包含水站成员，每人在所选时段只计一次。下单访客指期间访问且有未取消订单的会员。启用统计前的访问不补记。</p>'+
     '<div class="columns"><section><h3>商品销量</h3><div class="panel scroll">'+goods+'</div></section>'+
     '<section><h3>配送表现</h3><div class="panel scroll">'+riders+'</div></section></div>'+daily+
     '<p class="hint">下单与取消按下单日统计，配送按送达日，结清按结清日。商品金额不含押金，展示前 20 款。</p>'
@@ -167,12 +172,14 @@ function stockForm(p) {
 function renderDirectory(data) {
   members=data.members.slice(0,pageSize)
   $('#directory-title').textContent='会员名册 · '+data.total+' 人'
-  $('#directory').innerHTML=table(['会员','身份','订单','累计结清','余额','可用券','操作'],members.map((m,i)=>{
+  $('#directory').innerHTML=table(['会员','身份',['最近访问','注册时间'],'订单','累计消费','余额','可用券','操作'],members.map((m,i)=>{
     const button=(key,label)=>'<button class="link" data-customer="'+i+'" data-option="'+key+'">'+label+'</button>'
     const operations=[button('note','备注'),button('coupon','发券'),button('ledger','流水')]
     if(m.role==='customer')operations.push(button('grant','授权'),button('limit',m.blocked?'恢复下单':'限制下单'))
-    return ['<b>'+esc(m.name||m.contactName||m.code)+'</b><small>'+esc(m.code)+'　'+esc(m.masked)+'</small><small>'+esc(m.remark)+'</small>',
-      roles[m.role]+(m.blocked?'<small>限制下单</small>':''),m.orderCount,currency(m.settled),currency(m.balance),m.couponCount,operations.join('　')]
+    return ['<b>'+esc(m.name||m.contactName||m.remark||'会员 '+m.code.slice(-4))+'</b><small>'+esc(m.code)+(m.masked?'　'+esc(m.masked):'')+'</small>'+
+      (m.remark && (m.name||m.contactName)?'<small>'+esc(m.remark)+'</small>':''),
+      roles[m.role]+(m.blocked?'<small>限制下单</small>':''),fullDate(m.lastVisit)+'<small>'+fullDate(m.joined)+'</small>',
+      m.orderCount,currency(m.settled),currency(m.balance),m.couponCount,operations.join('　')]
   }),'未找到相关会员')
   pager('team',data.members.length)
 }

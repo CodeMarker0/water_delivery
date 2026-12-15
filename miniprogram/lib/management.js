@@ -22,10 +22,14 @@ function staffProducts(data) {
 }
 
 function displayMember(m) {
-  const label = m.name || m.contactName || m.remark || '会员 ' + m.code.slice(-4)
-  return { ...m, label, initial: label.slice(0, 1), roleLabel: roles[m.role], balanceText: catalog.money(m.balance),
-    joinedText: stamp(m.joined).slice(0, 10), settledText: catalog.money(m.settled),
-    lastText: m.lastOrder ? stamp(m.lastOrder).slice(0, 10) : '暂无订单' }
+  const name = m.name || m.contactName || m.remark || ''
+  const label = name || '会员 ' + m.code.slice(-4)
+  const lastVisitText = m.lastVisit ? stamp(m.lastVisit) : '暂无记录'
+  const visitHint = m.lastVisit ? (lastVisitText.slice(0, 10) === stamp(Date.now()).slice(0, 10)
+    ? '今天 ' + lastVisitText.slice(11) : lastVisitText.slice(5)) : '暂无记录'
+  return { ...m, label, initial: Array.from(name)[0] || '', roleLabel: roles[m.role], balanceText: catalog.money(m.balance),
+    joinedText: m.joined ? stamp(m.joined) : '暂无记录', lastVisitText, visitHint, settledText: catalog.money(m.settled),
+    lastText: m.lastOrder ? stamp(m.lastOrder) : '暂无订单' }
 }
 
 function period(id, now = Date.now()) {

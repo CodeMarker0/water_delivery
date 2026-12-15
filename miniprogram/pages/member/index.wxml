@@ -5,7 +5,7 @@
   <view wx:if="{{!ready}}" class="empty"><view>{{error || '正在查询会员…'}}</view><button wx:if="{{error}}" class="secondary" bindtap="reload">重新加载</button></view>
   <block wx:else>
     <view class="row person">
-      <view class="initial center {{member.role}}">{{member.initial}}</view>
+      <view class="initial center {{member.role}}"><text wx:if="{{member.initial}}">{{member.initial}}</text><image wx:else src="/assets/icons/person.png" /></view>
       <view class="fill">
         <view class="row"><view class="person-name truncate">{{member.label}}</view><text class="role-label {{member.role}}">{{member.roleLabel}}{{self ? ' · 我' : ''}}</text></view>
         <view wx:if="{{member.masked}}" class="muted label">{{member.masked}}</view>
@@ -14,7 +14,7 @@
     </view>
     <view class="group">
       <view class="row metrics" bindtap="ledger" hover-class="pressed">
-        <view class="fill"><view class="caption">累计结清</view><view class="num digit">¥{{member.settledText}}</view></view>
+        <view class="fill"><view class="caption">累计消费</view><view class="num digit">¥{{member.settledText}}</view></view>
         <view class="fill"><view class="caption">当前余额</view><view class="num digit">¥{{member.balanceText}}</view></view>
         <view class="fill"><view class="caption">优惠券</view><view class="num digit">{{member.couponCount}} 张</view></view>
       </view>
@@ -27,7 +27,11 @@
       </view>
       <view class="cell split"><view>会员优惠券</view><button class="inline-button" data-action="coupon" bindtap="open">发放优惠券</button></view>
     </view>
-    <view class="caption hint">{{member.joinedText}} 加入 · {{member.orderCount ? '最近下单 ' + member.lastText : '尚未下单'}}</view>
+    <view class="group">
+      <view class="cell split">注册时间<text class="muted digit">{{member.joinedText}}</text></view>
+      <view class="cell split">最近访问<text class="muted digit">{{member.lastVisitText}}</text></view>
+      <view class="cell split">最近下单<text class="muted digit">{{member.lastText}}</text></view>
+    </view>
     <block wx:if="{{hasCoupons}}">
       <view class="manage-title">可用优惠券</view>
       <view class="group"><view class="cell split" wx:for="{{coupons}}" wx:key="id">

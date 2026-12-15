@@ -78,7 +78,7 @@ test('immutable images fall back to bundled photos without a retry loop', async 
   assert.equal(catalog.useBundledImage('island'), false)
 })
 
-test('after activation, login is deferred until a private request, then shared', async () => {
+test('the public catalog itself stays anonymous and concurrent private requests share one login', async () => {
   enabled = true
   await remote.loadCatalog()
   assert.equal(remote.catalogOnly(), false)

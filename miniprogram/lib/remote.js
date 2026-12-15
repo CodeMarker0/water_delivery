@@ -8,11 +8,14 @@ const enabled = () => !!api.origin()
 let catalogRequest
 let catalogHost
 let orderingEnabled
+let allowPhone = false
+let visitRequest
 let listVersion = 0
 let addressVersion = 0
 let memberVersion = 0
 
 const catalogOnly = () => enabled() && catalogHost === api.origin() && orderingEnabled === false
+const phoneEnabled = () => api.mode() === 'production' && catalogHost === api.origin() && orderingEnabled && allowPhone
 
 function forgetAccount() {
   ++memberVersion
@@ -25,6 +28,27 @@ function forgetAccount() {
 async function canOrder() {
   if (api.mode() === 'production' && catalogHost !== api.origin()) await loadCatalog()
   return !catalogOnly()
+}
+
+// Cold launch creates the member during /session. Foregrounding an already
+// logged-in app only needs a visit timestamp. Neither gates the storefront.
+function visit(foreground = true) {
+  const host = api.origin()
+  if (!host) return Promise.resolve(false)
+  if (!foreground && api.signedIn()) return Promise.resolve(true)
+  if (visitRequest && visitRequest.host === host) return visitRequest.promise
+  const promise = canOrder().then(async allowed => {
+    if (!allowed || api.origin() !== host) return false
+    if (api.signedIn()) await fetchData('/visits', { method: 'POST' })
+    else await api.signIn()
+    if (api.origin() !== host) return false
+    try { await share.attribute(fetchData) } catch {}
+    return true
+  }).catch(() => false).finally(() => {
+    if (visitRequest && visitRequest.promise === promise) visitRequest = null
+  })
+  visitRequest = { host, promise }
+  return promise
 }
 
 // Sessions and demo data never share a store. Ignore responses from a previous mode.
@@ -55,6 +79,7 @@ function loadCatalog() {
     catalog.applyProducts(data.products, data.rules, base, host, data.imageStorage)
     catalogHost = host
     orderingEnabled = data.orderingEnabled !== false
+    allowPhone = data.phoneEnabled === true
     if (!orderingEnabled) forgetAccount()
     return days
   }).finally(() => {
@@ -203,5 +228,5 @@ async function submit(page) {
   return order
 }
 
-module.exports = { enabled, catalogOnly, canOrder, loadCatalog, addresses, putAddress, deleteAddress, orders, detail, finish, submit,
+module.exports = { enabled, catalogOnly, canOrder, loadCatalog, visit, phoneEnabled, addresses, putAddress, deleteAddress, orders, detail, finish, submit,
   me, fetchData, attemptKey }

@@ -6,9 +6,10 @@ import (
 )
 
 type DaySummary struct {
-	Date   string `json:"date"`
-	Orders int64  `json:"orders"`
-	Sales  int64  `json:"sales"`
+	Date     string `json:"date"`
+	Orders   int64  `json:"orders"`
+	Sales    int64  `json:"sales"`
+	Visitors int64  `json:"visitors"`
 }
 type RankedProduct struct {
 	ID       string `json:"id"`
@@ -30,6 +31,8 @@ type Report struct {
 	Products         []RankedProduct `json:"products"`
 	Couriers         []CourierResult `json:"couriers"`
 	Customers        int64           `json:"customers"`
+	Visitors         int64           `json:"visitors"`
+	OrderingVisitors int64           `json:"orderingVisitors"`
 	NewMembers       int64           `json:"newMembers"`
 	Cancelled        int64           `json:"cancelled"`
 	Delivered        int64           `json:"delivered"`
@@ -62,6 +65,27 @@ func (s *Service) Report(ctx context.Context, actor Scope, p Period) (Report, er
 	}
 	if err = p.query(db.Model(&Member{})).Count(&r.NewMembers).Error; err != nil {
 		return r, err
+	}
+	// The conversion numerator is a subset of visitors, even if a period
+	// contains legacy orders from before the first visit record.
+	// Take both counts in one snapshot so a concurrent order or sign-in
+	// cannot make the rate exceed 100%.
+	ordered := p.query(db.Model(&Order{})).Where("state <> ?", "cancelled").Distinct("customer_id")
+	var counts struct{ Visitors, OrderingVisitors int64 }
+	if err = db.Table("member_visits AS v").Where("v.visit_day >= ? AND v.visit_day < ?", p.From, p.Until).
+		Joins("LEFT JOIN (?) AS buyers ON buyers.customer_id = v.customer_id", ordered).
+		Select("COUNT(DISTINCT v.customer_id) AS visitors, COUNT(DISTINCT buyers.customer_id) AS ordering_visitors").
+		Scan(&counts).Error; err != nil {
+		return r, err
+	}
+	r.Visitors, r.OrderingVisitors = counts.Visitors, counts.OrderingVisitors
+	var daily []struct{ VisitDay, Visitors int64 }
+	if err = db.Model(&MemberVisit{}).Where("visit_day >= ? AND visit_day < ?", p.From, p.Until).
+		Select("visit_day, COUNT(*) AS visitors").Group("visit_day").Scan(&daily).Error; err != nil {
+		return r, err
+	}
+	for _, d := range daily {
+		r.Days[(d.VisitDay-p.From)/dayMillis].Visitors = d.Visitors
 	}
 	if err = p.query(db.Model(&Order{})).Distinct("customer_id").Count(&r.Customers).Error; err != nil {
 		return r, err

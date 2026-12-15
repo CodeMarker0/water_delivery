@@ -38,6 +38,7 @@ storage:
     secret_access_key: "${PRODUCT_S3_SECRET_ACCESS_KEY}"
 
 wechat:
+  phone_enabled: false
   app_id: "${WECHAT_APP_ID}"
   app_secret: "${WECHAT_APP_SECRET}"
 

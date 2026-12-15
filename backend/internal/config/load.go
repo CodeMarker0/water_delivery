@@ -40,6 +40,7 @@ var bindings = map[string]string{
 	"storage.s3.access_key_id": "PRODUCT_S3_ACCESS_KEY_ID", "storage.s3.secret_access_key": "PRODUCT_S3_SECRET_ACCESS_KEY",
 	"storage.s3.public_base_url": "PRODUCT_S3_PUBLIC_BASE_URL",
 	"wechat.app_id":              "WECHAT_APP_ID", "wechat.app_secret": "WECHAT_APP_SECRET",
+	"wechat.phone_enabled":  "WECHAT_PHONE_ENABLED",
 	"wechat.order_template": "WECHAT_ORDER_TEMPLATE_ID", "wechat.template_fields": "WECHAT_TEMPLATE_FIELDS", "wechat.message_stage": "WECHAT_MESSAGE_STAGE",
 	"pay.enabled": "WECHAT_PAY_ENABLED", "pay.merchant": "WECHAT_PAY_MCH_ID", "pay.serial": "WECHAT_PAY_SERIAL",
 	"pay.private_key_file": "WECHAT_PAY_PRIVATE_KEY_FILE", "pay.public_key_id": "WECHAT_PAY_PUBLIC_KEY_ID", "pay.public_key_file": "WECHAT_PAY_PUBLIC_KEY_FILE",

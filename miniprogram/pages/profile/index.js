@@ -141,7 +141,8 @@ Page({
       return this.showSheet('help', { info: {
         title: '关于清屿送水',
         paragraphs: this.data.catalogOnly ? ['目前可浏览商品，暂未开放下单。'] :
-          ['地址和订单由水站服务保存，购物袋保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
+          ['首次打开时使用微信登录创建会员，水站按天记录最近访问时间，用于会员服务和经营统计。',
+            '收货人和联系电话由你填写，保存地址后用于配送。购物袋只保存在当前设备。', '提交后可在「我的订单」查看水站接单和配送进度。']
       } })
     }
     this.showSheet('help', { info: help[event.currentTarget.dataset.id] })

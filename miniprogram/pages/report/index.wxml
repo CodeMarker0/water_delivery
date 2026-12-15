@@ -20,7 +20,11 @@
       <view wx:if="{{showChart}}" class="chart divider-top">
         <view class="split">
           <view class="chart-label digit">{{focus}}</view>
-          <view class="row choices"><button class="{{metric === 'sales' ? 'blue' : 'muted'}}" bindtap="metric" data-id="sales">金额</button><button class="{{metric === 'orders' ? 'blue' : 'muted'}}" bindtap="metric" data-id="orders">订单</button></view>
+          <view class="row choices">
+            <button class="{{metric === 'sales' ? 'blue' : 'muted'}}" bindtap="metric" data-id="sales">金额</button>
+            <button class="{{metric === 'orders' ? 'blue' : 'muted'}}" bindtap="metric" data-id="orders">订单</button>
+            <button class="{{metric === 'visitors' ? 'blue' : 'muted'}}" bindtap="metric" data-id="visitors">访客</button>
+          </view>
         </view>
         <view class="plot">
           <view class="column" wx:for="{{bars}}" wx:key="date" bindtap="inspect" data-index="{{index}}" aria-label="{{item.date}}">
@@ -33,6 +37,7 @@
         <view class="metric" wx:for="{{metrics}}" wx:key="title"><view class="caption">{{item.title}}</view><view class="metric-number digit">{{item.value}}</view></view>
       </view>
     </view>
+    <view class="caption hint">访客包含水站成员，每人在所选时段只计一次。下单访客指期间访问且有未取消订单的会员。启用统计前的访问不补记。</view>
     <view class="caption hint">下单和取消按下单日统计，配送按送达日，结清金额按结清日。</view>
     <view class="manage-title">结清明细</view>
     <view class="group">

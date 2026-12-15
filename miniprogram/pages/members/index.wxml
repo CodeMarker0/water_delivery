@@ -10,25 +10,26 @@
     <button class="fill {{item.id === filter ? 'picked' : ''}}" wx:for="{{filters}}" wx:key="id" data-id="{{item.id}}" bindtap="filter">{{item.text}}</button>
   </view>
   <view class="split line-head">
-    <view class="caption">{{ready ? '共 ' + total + ' 人' : ''}}</view><view class="caption">累计结清</view>
+    <view class="caption">{{ready ? '共 ' + total + ' 人' : ''}}</view><view class="caption">累计消费</view>
   </view>
   <view wx:if="{{error}}" class="manage-empty">{{error}}<button class="retry blue" bindtap="search">重新加载</button></view>
   <view wx:else class="group">
     <view class="manage-empty" wx:if="{{!ready || empty}}">{{loading ? '正在加载会员…' : '没有找到相关会员'}}</view>
     <view class="cell member-row" wx:for="{{rows}}" wx:key="code" data-code="{{item.code}}" bindtap="detail" hover-class="pressed">
-      <view class="initial center {{item.role}}">{{item.initial}}</view>
+      <view class="initial center {{item.role}}"><text wx:if="{{item.initial}}">{{item.initial}}</text><image wx:else src="/assets/icons/person.png" /></view>
       <view class="fill">
         <view class="row"><text class="truncate strong">{{item.label}}</text>
           <text class="role-label {{item.role}}" wx:if="{{item.role !== 'customer'}}">{{item.roleLabel}}</text>
           <text wx:if="{{item.blocked}}" class="role-label bad">限制下单</text>
         </view>
         <view class="caption">{{item.masked || item.code}}</view>
+        <view class="caption">最近访问 {{item.visitHint}}</view>
         <view class="caption truncate" wx:if="{{item.remark && item.remark !== item.label}}">{{item.remark}}</view>
       </view>
-      <view class="right digit"><view class="strong">¥{{item.settledText}}</view><view class="caption">{{item.orderCount}} 笔订单</view></view>
+      <view class="right digit"><view class="strong">¥{{item.settledText}}</view><view class="caption">{{item.orderCount}} 笔订单</view><view class="caption">余额 ¥{{item.balanceText}}</view></view>
       <template is="chevron" />
     </view>
   </view>
   <button wx:if="{{more}}" class="more blue" loading="{{loading}}" bindtap="onReachBottom">加载更多</button>
-  <view class="hint caption" wx:if="{{ready && !empty}}">点开会员可查看订单、发优惠券或管理水站身份。</view>
+  <view class="hint caption" wx:if="{{ready && !empty}}">首次打开小程序并登录成功后成为会员。累计消费只统计已结清的订单。</view>
 </view>

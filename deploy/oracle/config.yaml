@@ -34,5 +34,7 @@ storage:
     public_base_url: ""
     access_key_id: "${PRODUCT_S3_ACCESS_KEY_ID}"
     secret_access_key: "${PRODUCT_S3_SECRET_ACCESS_KEY}"
+wechat:
+  phone_enabled: false
 log:
   level: info

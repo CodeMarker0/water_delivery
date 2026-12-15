@@ -7,7 +7,10 @@ const { today } = require('../../lib/work')
 const values = (title, amount) => ({ title, value: '¥' + money(amount) })
 function present(data) {
   const s = data.summary
+  const conversion = data.visitors ? Math.round(1000 * data.orderingVisitors / data.visitors) / 10 + '%' : '—'
   const metrics = [
+    { title: '访问人数', value: data.visitors ?? '—' }, { title: '下单访客', value: data.orderingVisitors ?? '—' },
+    { title: '访客下单率', value: conversion },
     { title: '下单笔数', value: s.orders }, { title: '下单人数', value: data.customers },
     { title: '新增会员', value: data.newMembers }, { title: '已送达', value: data.delivered },
     { title: '取消订单', value: data.cancelled }, { title: '结清件数', value: data.units }
@@ -70,13 +73,14 @@ Page({
     } finally { if (this.request === request) this.setData({ loading: false }) }
   },
   graph(metric, selected) {
-    const peak = Math.max(1, ...this.days.map(d => d[metric]))
+    const peak = Math.max(1, ...this.days.map(d => d[metric] || 0))
     const bars = this.days.map((day, i) => ({
       date: day.date, active: i === selected, height: day[metric] ? Math.max(3, Math.round(day[metric] / peak * 100)) : 0
     }))
     const day = this.days[selected]
-    return { bars, showChart: bars.length > 1, selected, metric, focus: day.date.slice(5) + '　' +
-      (metric === 'sales' ? '结清 ¥' + money(day.sales) : day.orders + ' 笔订单') }
+    const label = metric === 'sales' ? '结清 ¥' + money(day.sales)
+      : metric === 'visitors' ? (day.visitors ?? '—') + ' 位访客' : day.orders + ' 笔订单'
+    return { bars, showChart: bars.length > 1, selected, metric, focus: day.date.slice(5) + '　' + label }
   },
   metric(event) { this.setData(this.graph(event.currentTarget.dataset.id, this.data.selected)) },
   inspect(event) { this.setData(this.graph(this.data.metric, Number(event.currentTarget.dataset.index))) },

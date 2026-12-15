@@ -61,7 +61,7 @@ log:
 	if _, exists := os.LookupEnv("HTTP_PORT"); exists {
 		t.Fatal("dotenv leaked into process environment")
 	}
-	if !c.FirstUserAdmin || c.ProductImageDir != "" {
+	if !c.FirstUserAdmin || c.ProductImageDir != "" || c.PhoneEnabled {
 		t.Fatal("wrong defaults for first owner or storage")
 	}
 	t.Setenv("FIRST_USER_ADMIN", "false")
@@ -111,6 +111,16 @@ func TestTemplates(t *testing.T) {
 	c, err = Load(Options{File: prod})
 	if err != nil || c.AuthMode != "wechat" || c.Seed || c.Migrate || c.RedisPassword != "service" || c.MaxOpenConns != 50 || c.MaxIdleConns != 10 {
 		t.Fatalf("production loaded local config: %v", err)
+	}
+	if c.PhoneEnabled {
+		t.Fatal("phone authorization must be opt-in")
+	}
+	t.Setenv("WECHAT_PHONE_ENABLED", "true")
+	if c, err = Load(Options{File: prod}); err != nil || !c.PhoneEnabled {
+		t.Fatalf("failed to enable WeChat phone access: %v", err)
+	}
+	if _, err = Load(Options{File: dev}); err == nil || !strings.Contains(err.Error(), "WECHAT_PHONE_ENABLED") {
+		t.Fatalf("phone access requires WeChat identity: %v", err)
 	}
 }
 

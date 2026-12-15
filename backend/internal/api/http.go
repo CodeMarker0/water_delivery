@@ -96,6 +96,8 @@ func (a *API) routes() *gin.Engine {
 	customers.POST("/session", a.login)
 	user := customers.Group("", a.customer)
 	user.DELETE("/session", a.logout)
+	user.POST("/visits", a.visit)
+	user.POST("/me/phone", a.wechatPhone)
 	user.GET("/addresses", a.addresses)
 	user.POST("/addresses", a.saveAddress)
 	user.PUT("/addresses/:id", a.saveAddress)
@@ -184,6 +186,7 @@ func (a *API) catalog(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli(),
 		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion, "imageStorage": a.imageStorage(),
+		"phoneEnabled": a.phoneEnabled(),
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -121,7 +122,7 @@ func (a *API) login(c *gin.Context) {
 			return
 		}
 		subject = digest("wx:" + a.cfg.AppID + ":" + id)
-		if a.cfg.PayEnabled || a.cfg.TemplateID != "" {
+		if a.cfg.PayEnabled || a.cfg.TemplateID != "" || a.cfg.PhoneEnabled {
 			recipient, err = a.sealID(id)
 			if err != nil {
 				fail(c, err)
@@ -141,7 +142,19 @@ func (a *API) login(c *gin.Context) {
 		reject(c, 503, "session_unavailable", "登录服务暂时不可用")
 		return
 	}
+	// A metrics outage must not invalidate an already issued login.
+	if err = a.shop.RecordVisit(ctx, id); err != nil {
+		slog.Warn("could not record member visit")
+	}
 	c.JSON(200, result)
+}
+
+func (a *API) visit(c *gin.Context) {
+	if err := a.shop.RecordVisit(c.Request.Context(), scope(c).CustomerID); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(204)
 }
 
 func (a *API) sessionKey(token string) string {

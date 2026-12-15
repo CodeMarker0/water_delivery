@@ -25,6 +25,7 @@ type Config struct {
 	ProductImageDir string
 	ProductS3       S3
 	AppID           string
+	PhoneEnabled    bool
 	AppSecret       string
 	TemplateID      string
 	TemplateFields  string
@@ -62,6 +63,7 @@ func (r *reader) resolve() (Config, error) {
 		ProductImageDir: strings.TrimSpace(r.value("storage.product_image_dir", "")),
 		ProductS3:       r.productS3(),
 		AppID:           r.value("wechat.app_id", ""),
+		PhoneEnabled:    r.boolean("wechat.phone_enabled"),
 		AppSecret:       r.value("wechat.app_secret", ""),
 		TemplateID:      r.value("wechat.order_template", ""),
 		TemplateFields:  r.value("wechat.template_fields", ""),
@@ -132,6 +134,9 @@ func (r *reader) resolve() (Config, error) {
 		}
 	default:
 		return c, errors.New("AUTH_MODE must be catalog, dev or wechat")
+	}
+	if c.PhoneEnabled && c.AuthMode != "wechat" {
+		return c, errors.New("WECHAT_PHONE_ENABLED requires AUTH_MODE=wechat")
 	}
 	if c.TemplateID != "" {
 		if c.AuthMode != "wechat" || (c.MessageStage != "trial" && c.MessageStage != "formal" && c.MessageStage != "developer") {
