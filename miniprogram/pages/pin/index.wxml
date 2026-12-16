@@ -1,6 +1,39 @@
 <import src="../../ui/common.wxml" />
 <template is="header" data="{{nav,title}}" />
 <view class="pin-page" style="top:{{nav.total}}px">
+  <view class="search-bar row">
+    <view class="search-box row fill">
+      <image src="/assets/icons/search-muted.png" />
+      <input wx:if="{{finding}}" class="fill" maxlength="30" confirm-type="search" placeholder="搜索城市、区或县" value="{{keyword}}" bindinput="search" />
+      <button wx:else class="fill truncate" bindtap="openFinder">搜索城市、区或县</button>
+    </view>
+    <button class="search-back blue" wx:if="{{finding}}" bindtap="browse">{{scale === 3 ? '全国地图' : '回到地图'}}</button>
+  </view>
+  <view class="row ways" wx:if="{{canChoose || canLocate}}">
+    <button wx:if="{{canChoose}}" class="blue fill" disabled="{{locating || busy}}" bindtap="choose" hover-class="pressed">
+      <image src="/assets/icons/location-blue.png" />微信地图选点
+    </button>
+    <button wx:if="{{canLocate}}" class="blue fill" disabled="{{locating || busy}}" bindtap="locate" hover-class="pressed">
+      <view class="target center"><view /></view>定位到附近
+    </button>
+  </view>
+  <view class="status row" wx:if="{{error || locating}}">
+    <text class="fill">{{locating ? '正在打开微信位置服务…' : error}}</text>
+    <button wx:if="{{denied}}" class="blue" bindtap="locationSettings">去设置</button>
+  </view>
+  <scroll-view class="area-list" wx:if="{{finding}}" scroll-y="{{true}}">
+    <view class="group" wx:if="{{count}}">
+      <button class="cell split match" bindtap="selectPlace" wx:for="{{results}}" wx:key="code" data-code="{{item.code}}" hover-class="pressed">
+        <text class="fill">{{item.label}}</text><template is="chevron" />
+      </button>
+    </view>
+    <view class="instructions" wx:else>
+      <view class="strong">{{keyword ? '没找到这个区域' : (label || '先选一个位置')}}</view>
+      <view>{{keyword ? '可以缩短地名重试。找街道、小区或大厦，请打开「微信地图选点」。' : '在附近送水，可点「定位到附近」。给家人订水，也可以搜索收货城市或在微信地图中查找小区。'}}</view>
+      <view class="privacy">附近定位只用于缩小地图范围。{{station ? '确认的公共地标会展示给顾客。' : staff ? '确认补点仅用于本单配送。' : '只有确认并保存地址后，才会保存选中的配送点。'}}</view>
+    </view>
+  </scroll-view>
+  <block wx:else>
   <view class="viewport">
     <map id="destination" class="map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" show-location="{{false}}" enable-rotate="{{false}}" bindregionchange="moved" bindpoitap="focus" bindtap="focus">
       <cover-image class="cursor" src="/assets/icons/location-blue.png" />
@@ -15,8 +48,10 @@
       <view class="strong pin-label fill truncate">{{regionName || label || (station ? '配送区域' : '选择配送位置')}}</view>
       <button class="blue label" bindtap="reset">回到起点</button>
     </view>
+    <view class="origin label" wx:if="{{baseLabel}}">{{baseLabel}}</view>
     <view class="hint">{{hint}}</view>
-    <view class="muted label">{{station ? '此位置将公开给顾客作为地图起点，请选择公共地标。' : '只保存你选择的配送点，不获取手机当前位置。'}}</view>
-    <button class="primary" disabled="{{busy || !enabled}}" bindtap="save" loading="{{busy}}">{{station ? '使用这个中心' : '确认配送点'}}</button>
+    <view class="muted label">{{station ? '此位置将公开给顾客作为地图起点，请选择公共地标。' : staff ? '请核对后补点，只用于本单，不会修改顾客地址。' : '附近定位只用于找位置，保存地址时才提交选定的点。'}}</view>
+    <button class="primary" disabled="{{busy || locating || !enabled}}" bindtap="save" loading="{{busy}}">{{station ? '使用这个中心' : staff ? '确认本单配送点' : '确认配送点'}}</button>
   </view>
+  </block>
 </view>

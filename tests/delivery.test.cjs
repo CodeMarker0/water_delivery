@@ -112,17 +112,19 @@ test('pin picker keeps coordinates out of URLs and allows entering the address a
   assert.equal(p.data.form.location, undefined)
 })
 
-test('picker starts nationwide, respects station and saved pins, and checks real zoom before confirming', () => {
+test('picker starts in search without an address, respects station and saved pins and checks real zoom', () => {
   const p = page('pin')
   global.wx = mockWx()
   p.start({})
   assert.equal(p.data.enabled, false)
   assert.equal(p.data.scale, 3)
+  assert.equal(p.data.finding, true)
   p.start({ station: true, point: pin })
   assert.equal(p.data.scale, 13)
   assert.ok(p.data.enabled)
   p.start({ center: pin })
   assert.equal(p.data.longitude, pin.longitude)
+  assert.equal(p.data.finding, false)
   assert.equal(p.data.enabled, false)
   p.start({ center: pin, point: { latitude: 30, longitude: 120 } })
   assert.equal(p.data.latitude, 30)
@@ -264,4 +266,132 @@ test('a delayed address lookup cannot open a navigation app or call after leavin
   current = true
   await destination.route('1', 'call', () => current)
   assert.equal(contacted, address.phone)
+})
+
+test('offline district matching uses explicit geography, disambiguates similar names and never resolves a street as a city', () => {
+  const places = require('../miniprogram/lib/places')
+  for (const [text, code] of [
+    ['上海市黄浦区人民大道100号', '310101'],
+    ['广东省 深圳市 南山区 科技园', '440305'],
+    ['山东省青岛市市南区', '370202'],
+    ['北京海淀区中关村', '110108'],
+    ['浙江杭州西湖区', '330106'],
+    ['北京市朝阳区', '110105'],
+    ['吉林省长春市朝阳区', '220104'],
+    ['泉州市丰泽区', '350503'],
+    ['东莞市松山湖', '441900'],
+    ['武汉市', '420100']
+  ]) assert.equal(places.infer(text)?.code, code, text)
+  for (const query of ['朝阳区','鼓楼区','南山区幸福花园','上海路1号', '清水小区2号楼', '', '广东省']) assert.equal(places.infer(query), null, query)
+  assert.equal(places.infer('朝阳区', { latitude: 39.9, longitude: 116.45 }).code, '110105')
+  assert.equal(places.infer('朝阳区', pin), null)
+  assert.equal(places.search('南山区')[0].name, '南山区')
+  assert.ok(places.search('朝阳区').some(v => v.label.includes('长春市')))
+  assert.equal(places.search('广州天河')[0].name, '天河区')
+})
+
+test('native location is opt-in; an estimated position alone cannot become the saved destination', () => {
+  const cfg = require('../miniprogram/app.json')
+  assert.deepEqual(cfg.requiredPrivateInfos, ['chooseLocation', 'getFuzzyLocation'])
+  let native, fuzzy, calls = 0
+  const alerts = []
+  global.wx = { ...mockWx(), chooseLocation: data => { native = data }, getFuzzyLocation: data => { fuzzy = data },
+    showToast: o => alerts.push(o.title) }
+  const p = page('pin')
+  p.start({ label: '上海市黄浦区云栖花园' })
+  assert.equal(p.data.finding, false)
+  assert.ok(p.data.baseLabel.includes('黄浦区'))
+  assert.equal(native, undefined)
+  assert.equal(fuzzy, undefined)
+  p.locate()
+  assert.equal(fuzzy.type, 'gcj02')
+  assert.equal(native, undefined)
+  fuzzy.success({ ...pin, accuracy: 1000 })
+  assert.equal(p.data.enabled, false)
+  p.channel = { emit() { calls++ } }
+  p.map = { getScale: o => o.success({scale: 17}), getCenterLocation: o => o.success(pin) }
+  p.save()
+  assert.equal(calls, 0)
+  assert.match(alerts[0], /拖动地图/)
+  p.choose()
+  assert.equal(native.latitude, pin.latitude)
+  native.success({ name: '公园东门', latitude: 31.221, longitude: 121.477 })
+  assert.equal(p.data.regionName, '公园东门')
+  assert.equal(p.data.scale, 17)
+  assert.equal(p.data.enabled, true)
+  assert.equal(calls, 0)
+  p.onUnload()
+})
+
+test('declining location is recoverable and grants no implicit permission on the next view', () => {
+  let requested=0
+  global.wx = { ...mockWx(), getFuzzyLocation: o => { requested++; o.fail({ errMsg: 'getFuzzyLocation:fail auth deny' }) },
+    getSetting: o => o.success({ authSetting: { 'scope.userFuzzyLocation': false } }),
+    openSetting() { assert.fail('must not open settings without a tap') } }
+  const p = page('pin')
+  p.start({})
+  p.locate()
+  assert.equal(p.data.denied, true)
+  assert.equal(p.data.locating, false)
+  p.search({ detail: { value: '朝阳区' } })
+  assert.equal(p.data.count, 2)
+  p.selectPlace(dataset({ code: '220104' }))
+  assert.equal(p.data.finding, false)
+  assert.ok(p.data.baseLabel.includes('长春'))
+  assert.equal(requested, 1)
+  p.onUnload()
+})
+
+test('staff picker revalidates an unmarked order and saves only its point and revision', async t => {
+  let payload, options, opened, navigatedBack = false
+  global.wx = { ...mockWx(), navigateTo: o => {options = o}, openLocation: o => { opened = o },
+    navigateBack: () => { navigatedBack = true } }
+  global.getCurrentPages = () => [{}, {}]
+  t.after(() => delete global.getCurrentPages)
+  const order = { id: 'O1', state: 'accepted', updatedAt: 123, address: { ...address, location: null, area: '上海市黄浦区云栖花园' } }
+  t.mock.method(remote, 'fetchData', async (path, params) => {
+    if (!params) { assert.equal(path, '/staff/orders/O1'); return order }
+    assert.equal(path, '/staff/orders/O1/destination')
+    payload = params
+  })
+  await destination.route('O1', 'pin')
+  assert.equal(options.url, '/pages/pin/index')
+  let start
+  options.success({ eventChannel: { emit: (_, data) => { start = data } } })
+  assert.deepEqual(start.job, { id: 'O1', version: 123 })
+  assert.equal(JSON.stringify(start).includes(address.phone), false)
+  const p = page('pin')
+  p.start(start)
+  assert.equal(p.data.staff, true)
+  await p.saveJob(pin)
+  assert.deepEqual(payload, { method: 'PUT', data: { version: 123, location: pin } })
+  assert.equal(navigatedBack, true)
+  order.deliveryLocation = pin
+  await destination.route('O1', 'navigate')
+  assert.equal(opened.latitude,pin.latitude)
+  order.address.location = { ...pin, latitude: 30 }
+  await assert.rejects(destination.route('O1','pin'), /顾客已标点/)
+  await destination.route('O1', 'navigate')
+  assert.equal(opened.latitude, 30)
+})
+
+test('estimated stops are labelled on the map and cannot navigate until confirmed', async t => {
+  global.wx = mockWx()
+  const stop = { id: 'O1', state: 'accepted', area: '上海市黄浦区云栖花园', room: '1幢', startsAt: Date.now(), endsAt: Date.now(), slotId: 'soon' }
+  t.mock.method(remote, 'fetchData', async () => ({ stops: [stop], owner: false, limit: 50 }))
+  const p = page('route')
+  p.onLoad()
+  p.visible = true
+  t.after(() => p.onUnload())
+  await p.refresh()
+  assert.equal(p.data.estimates, 1)
+  assert.equal(p.data.confirmed, 0)
+  assert.equal(p.data.stops[0].navigable, false)
+  assert.match(p.data.markers[0].callout.content, /约黄浦区/)
+  stop.deliveryLocation = pin
+  await p.refresh()
+  assert.equal(p.data.estimates, 0)
+  assert.equal(p.data.confirmed, 1)
+  assert.equal(p.data.stops[0].navigable, true)
+  assert.equal(p.data.stops[0].customerPin, false)
 })

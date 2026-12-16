@@ -106,7 +106,8 @@ func (a *API) push(ctx context.Context, n shop.DeliveryNotice) string {
 		return "retry"
 	}
 	t := time.UnixMilli(n.CreatedAt).In(time.FixedZone("CST", 8*60*60))
-	values := map[string]string{"order": n.OrderID, "date": t.Format("2006-01-02"), "time": t.Format("2006-01-02 15:04"), "status": "待接单", "title": "有新的送水订单"}
+	placed := time.UnixMilli(n.PlacedAt).In(t.Location())
+	values := map[string]string{"order": n.OrderID, "ticket": n.Ticket, "placed": placed.Format("2006-01-02 15:04"), "date": t.Format("2006-01-02"), "time": t.Format("2006-01-02 15:04"), "status": "待接单", "title": "有新的送水订单"}
 	if n.Kind == "auto" {
 		values["status"] = "待配送"
 		values["title"] = "新单已接，等待配送"

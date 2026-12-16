@@ -175,7 +175,7 @@ func (r *reader) resolve() (Config, error) {
 		seen := map[string]bool{}
 		for _, f := range fields {
 			k, _, _ := strings.Cut(f, "=")
-			if seen[k] || !regexp.MustCompile(`^(thing|character_string|time|date|phrase)[1-9][0-9]?=(order|status|time|date|title)$`).MatchString(f) {
+			if seen[k] || !regexp.MustCompile(`^((thing|character_string|time|date|phrase)[1-9][0-9]?=(order|status|time|date|title)|number[1-9][0-9]?=ticket|date[1-9][0-9]?=placed)$`).MatchString(f) {
 				return c, errors.New("invalid WECHAT_TEMPLATE_FIELDS")
 			}
 			seen[k] = true

@@ -6,7 +6,7 @@ const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品�
 const states = { review: '待核实', pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
 const kinds = {
-  auto_accept:'自动接单', claim:'认领配送', dispatch_settings:'接单设置',
+  auto_accept:'自动接单', claim:'认领配送', destination:'配送补点', dispatch_settings:'接单设置',
   suspend:'紧急停用', resume:'恢复权限', revoke:'退出所有设备', approve:'核实通过',
   inventory: '库存开关', stock: '调整库存', member: '会员管理',
   place: '下单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货', cancel: '取消',
@@ -282,7 +282,7 @@ function orderCard(o) {
     <div class="assignment"><span>接单 · ${esc(x.acceptedName || '待接单')}</span><span>配送 · ${esc(x.courierName || '待指派')}</span></div>
     <div class="row price"><small>合计 ${currency(o.total)}</small><b>${o.state === 'cancelled' ? '已取消' : x.legacy ? '历史订单 · 无收款记录' : (x.collectedAt ? '已收 ' : '到付 ') + currency(x.cashDue)}</b></div>
     <div class="actions">${buttons.join('')}</div>
-    <div class="order-time">${date(o.createdAt)} 下单　${esc(o.id)}</div>
+    <div class="order-time">${o.ticket ? '单号 ' + esc(o.ticket) + '　' : ''}${date(o.createdAt)} 下单　${esc(o.id)}</div>
   </article>`
 }
 function renderOrders(result, overview) {

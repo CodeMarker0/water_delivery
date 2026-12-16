@@ -45,7 +45,7 @@ func attach(tx *gorm.DB, a Scope, orders []*Order) error {
 	for _, x := range extras {
 		byID[x.OrderID] = x
 	}
-	targets := map[string]*Contact{}
+	targets := map[string]**MapPoint{}
 	for _, o := range orders {
 		x, exists := byID[o.ID]
 		if !exists {
@@ -54,7 +54,10 @@ func attach(tx *gorm.DB, a Scope, orders []*Order) error {
 		o.Extra = &x
 		redact(o, a)
 		if o.Address.Phone != "" && o.State != "done" && o.State != "cancelled" {
-			targets["o:"+o.ID] = &o.Address
+			targets["o:"+o.ID] = &o.Address.Location
+			if a.Merchant {
+				targets["d:"+o.ID] = &o.DeliveryLocation
+			}
 		}
 	}
 	return loadPoints(tx, targets)
@@ -68,6 +71,9 @@ func redact(o *Order, a Scope) {
 		x.Courier = ""
 		x.CourierName = ""
 		return
+	}
+	if len(o.Lines) > 0 {
+		o.Ticket = workTicket(o.CreatedAt, o.Lines[0].ID)
 	}
 	if a.Role == RoleCourier {
 		if x.Courier != a.Code || o.State == "cancelled" || o.State == "done" {
@@ -216,7 +222,7 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 			}
 		}
 		if o.State == "cancelled" || o.State == "done" {
-			if err = putPoint(tx, "o:"+o.ID, nil); err != nil {
+			if err = tx.Where("reference IN ?", []string{"o:" + o.ID, "d:" + o.ID}).Delete(&DeliveryPoint{}).Error; err != nil {
 				return err
 			}
 			if o.State == "cancelled" {
@@ -249,6 +255,9 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 		redact(&o, a)
 		if o.Address.Phone != "" && o.State != "done" && o.State != "cancelled" {
 			o.Address.Location, err = getPoint(tx, "o:"+o.ID)
+			if err == nil && a.Merchant && o.Address.Location == nil {
+				o.DeliveryLocation, err = getPoint(tx, "d:"+o.ID)
+			}
 			return err
 		}
 		return nil

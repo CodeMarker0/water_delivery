@@ -3,7 +3,7 @@ const { stamp } = require('../../lib/benefits')
 const ui = require('../../lib/ui')
 
 const actions = {
-  dispatch_settings: '更新接单与配送设置',
+  destination: '配送补点', dispatch_settings: '更新接单与配送设置',
   pair_allowed: '允许网页登录', pair_denied: '拒绝网页请求', action_allowed: '确认网页操作',
   web_login: '网页登录成功', web_logout: '网页退出登录', identity_denied: '微信核验未通过',
   approval_denied: '操作确认未通过', role: '变更身份', suspend: '紧急停用工作台',

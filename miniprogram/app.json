@@ -54,6 +54,11 @@
       }
     ]
   },
+  "usingComponents": { "staff-banner": "/components/staff-banner/index" },
+  "permission": {
+    "scope.userLocation": { "desc": "由你选择收货地址或核对送水订单的配送点" }
+  },
+  "requiredPrivateInfos": ["chooseLocation", "getFuzzyLocation"],
   "lazyCodeLoading": "requiredComponents",
   "sitemapLocation": "sitemap.json"
 }

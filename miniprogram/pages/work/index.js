@@ -1,3 +1,4 @@
+const alerts = require('../../lib/staff-alerts')
 const ui = require('../../lib/ui')
 const destination = require('../../lib/destination')
 const remote = require('../../lib/remote')
@@ -14,9 +15,9 @@ Page({
   },
   ...sheet,
   back: ui.back, noop: ui.noop,
-  onLoad() { this.setData({ nav: ui.metrics() }) },
-  onShow() { this.visible = true; this.reload() },
-  onHide() { this.visible = false; clearTimeout(this.timer) },
+  onLoad(query = {}) { this.setData({ nav: ui.metrics(), filter: query.filter === 'review' ? 'review' : 'active' }) },
+  onShow() { this.visible = true; alerts.work(true); this.reload() },
+  onHide() { this.visible = false; alerts.work(false); clearTimeout(this.timer) },
   onUnload() { this.onHide() },
   onPullDownRefresh() { this.reload().finally(() => wx.stopPullDownRefresh()) },
   home() { ui.tab('home') },
@@ -86,14 +87,8 @@ Page({
       if (err.status === 403) this.setData({ forbidden: true, rows: [], team: [], ready: false, sheet: '', owner: false })
     } finally { if (!this.loading) this.schedule() }
   },
-  notice(signals) {
-    const keys = signals.map(item => item.kind + '-' + item.id)
-    const fresh = this.previous && signals.find((s, i) => !this.previous.includes(keys[i]))
-    this.previous = keys
-    if (!fresh) return
-    if (wx.vibrateShort) wx.vibrateShort({ type: 'light' })
-    ui.toast(fresh.kind === 'review' ? '有新订单待核实' : fresh.kind === 'assign' ? '有新订单指派给你' : '有新的送水订单')
-  },
+  notice(signals) { alerts.receive(signals) },
+  previewReminder() { if (this.data.ready && !this.data.forbidden) alerts.preview() },
   async route(event) {
     const { id, action } = event.currentTarget.dataset
     if (this.routing || !this.data.rows.some(o => o.id === id && (action === 'call' ? o.contact : o.canRoute))) return
@@ -144,8 +139,8 @@ Page({
     try {
       const saved = await remote.fetchData('/staff/orders/' + encodeURIComponent(id) + '/' + action, { method: 'POST', data })
       // A self-claim already has a success message. Avoid a second "assigned to you" alert.
-      if (this.previous && saved && saved.extra && saved.extra.courier === this.data.member.code) {
-        this.previous.push('assign-' + id)
+      if (saved && saved.extra && saved.extra.courier === this.data.member.code) {
+        alerts.assignedHere(id)
       }
       ui.toast(action === 'assign' ? '已指派配送' : action === 'claim' ? '已认领配送' : '已更新订单')
     } catch (e) { ui.toast(e.message) }
@@ -156,23 +151,38 @@ Page({
     }
   },
   subscribe() {
+    if (this.data.subscribing || !this.data.ready || this.data.forbidden) return
     const templateId = this.data.templateId
     if (!templateId) return ui.toast('水站尚未配置微信订阅模板')
     if (!wx.requestSubscribeMessage) return ui.toast('请升级微信版本')
+    this.setData({ subscribing: true })
+    const finish = () => this.setData({ subscribing: false })
+    const denied = () => {
+      finish()
+      wx.showModal({ title: '未订阅微信提醒', content: '请检查微信设置中是否允许订阅「新订单提醒」，再回到工作台点「订阅一次」。',
+        confirmText: '去设置', cancelText: '稍后再说',
+        success: v => { if (v.confirm && wx.openSetting) wx.openSetting({ withSubscriptions: true }) } })
+    }
     wx.requestSubscribeMessage({
       tmplIds: [templateId],
       success: async result => {
-        if (!['accept', 'acceptWithAudio', 'acceptWithAlert'].includes(result[templateId])) return ui.toast('未开启提醒')
+        if (!['accept', 'acceptWithAudio', 'acceptWithAlert'].includes(result[templateId])) return denied()
         try {
           await remote.fetchData('/staff/subscribe', { method: 'POST', data: { templateId, enabled: true } })
-          ui.toast('已订阅一次接单提醒')
-          this.reload()
+          ui.toast('已订阅一次新单提醒')
+          await this.reload()
         } catch (e) { ui.toast(e.message) }
+        finally { finish() }
       },
-      fail: () => ui.toast('未能订阅，请检查微信设置')
+      fail: error => {
+        if (error.errCode === 20004) return denied()
+        finish()
+        if (!/cancel/i.test(error.errMsg || '')) ui.toast('微信未能订阅，请稍后重试')
+      }
     })
   },
   unsubscribe() {
+    if (this.data.subscribing) return
     const templateId = this.data.templateId
     ui.ask('暂停微信提醒？', '工作台仍会显示配送订单。', '暂停', async () => {
       try {

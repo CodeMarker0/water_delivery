@@ -3,11 +3,13 @@ package shop
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
 
-func (s *Service) Subscribe(ctx context.Context, actor Scope, enable bool) error {
+func (s *Service) Subscribe(ctx context.Context, actor Scope, enable bool, recipient string) error {
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		a, err := actor.verify(tx, false)
 		if err != nil {
@@ -18,6 +20,10 @@ func (s *Service) Subscribe(ctx context.Context, actor Scope, enable bool) error
 		}
 		updates := map[string]any{"subscriptions": 0}
 		if enable {
+			if recipient == "" {
+				return Invalid
+			}
+			updates["recipient"] = recipient
 			updates["subscriptions"] = gorm.Expr("CASE WHEN subscriptions < 99 THEN subscriptions + 1 ELSE subscriptions END")
 		} else {
 			if err = tx.Model(&Notice{}).Where("member = ? AND state = ?", a.Code, "queued").Update("state", "cancelled").Error; err != nil {
@@ -50,9 +56,20 @@ func queueNotices(tx *gorm.DB, order, kind, to string, now int64) error {
 	return tx.CreateInBatches(&items, 100).Error
 }
 
+// Every order has at least one immutable line. Its first line ID is
+// unique across orders and provides a stable numeric ticket for WeChat.
+func workTicket(placed int64, first uint64) string {
+	if first == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s%06d", time.UnixMilli(placed).In(location).Format("060102"), first)
+}
+
 type DeliveryNotice struct {
 	Notice
 	Recipient string
+	Ticket    string
+	PlacedAt  int64
 }
 
 // Claim before network I/O. Do not retry uncertain sends (a one-off WeChat
@@ -90,11 +107,15 @@ func (s *Service) NextNotice(ctx context.Context) (DeliveryNotice, bool, error) 
 		} else {
 			query = query.Where("state IN ? AND id IN (SELECT order_id FROM order_infos WHERE courier = ?)", []string{"scheduled", "accepted", "delivering"}, n.Member)
 		}
-		var count int64
-		if err = query.Count(&count).Error; err != nil {
+		var target struct {
+			CreatedAt int64
+			FirstLine uint64
+		}
+		err = query.Select("orders.created_at, (SELECT MIN(id) FROM order_lines WHERE order_id=orders.id) AS first_line").Scan(&target).Error
+		if err != nil {
 			return err
 		}
-		if perm.Suspended || (n.Kind == "review" && m.Role != RoleOwner) || count == 0 || now-n.CreatedAt > 600000 || (m.Role != RoleOwner && m.Role != RoleCourier) || m.Recipient == "" || (n.Attempts == 0 && m.Subscriptions == 0) {
+		if perm.Suspended || (n.Kind == "review" && m.Role != RoleOwner) || target.FirstLine == 0 || now-n.CreatedAt > 600000 || (m.Role != RoleOwner && m.Role != RoleCourier) || m.Recipient == "" || (n.Attempts == 0 && m.Subscriptions == 0) {
 			return tx.Model(&n).Update("state", "skipped").Error
 		}
 		if n.Attempts == 0 {
@@ -105,7 +126,7 @@ func (s *Service) NextNotice(ctx context.Context) (DeliveryNotice, bool, error) 
 		n.State = "sending"
 		n.Attempts++
 		send = true
-		out = DeliveryNotice{n, m.Recipient}
+		out = DeliveryNotice{Notice: n, Recipient: m.Recipient, PlacedAt: target.CreatedAt, Ticket: workTicket(target.CreatedAt, target.FirstLine)}
 		return tx.Save(&n).Error
 	})
 	return out, send, err

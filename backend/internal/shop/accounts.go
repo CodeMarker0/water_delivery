@@ -116,9 +116,9 @@ func (s *Service) Addresses(ctx context.Context, id uint64) ([]Address, error) {
 		Where("addresses.customer_id = ?", id).
 		Order("current_default DESC, addresses.created_at DESC, addresses.id DESC").Find(&rows).Error
 	if err == nil && len(rows) > 0 {
-		targets := make(map[string]*Contact, len(rows))
+		targets := make(map[string]**MapPoint, len(rows))
 		for i := range rows {
-			targets["a:"+rows[i].ID] = &rows[i].Contact
+			targets["a:"+rows[i].ID] = &rows[i].Location
 		}
 		err = loadPoints(db, targets)
 		rows[0].IsDefault = true

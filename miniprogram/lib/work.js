@@ -22,7 +22,8 @@ function renderOrder(order, member) {
   if (moving && (owner || mine)) actions.push({ key: 'complete', label: '确认送达', primary: true })
   if (unpaid && (owner || mine)) actions.push({ key: 'collect', label: '确认收款', primary: true })
   return {
-    ...order, actions, canRoute: !!order.address.phone && (ready || moving), pinned: !!order.address.location,
+    ...order, actions, canRoute: !!order.address.phone && (ready || moving), pinned: !!(order.address.location || order.deliveryLocation),
+    customerPin: !!order.address.location,
     status: unpaid ? '待收款' : states[order.state], time: stamp(order.createdAt).slice(5),
     slot: serverDelivery(order), net: money(order.total), due: money(x.cashDue === undefined ? order.total : x.cashDue),
     hold: money(order.deposit), showReturns: order.lines.some(l => l.returnable),

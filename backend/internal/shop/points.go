@@ -2,6 +2,7 @@ package shop
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -68,7 +69,7 @@ func getPoint(tx *gorm.DB, ref string) (*MapPoint, error) {
 	}
 	return &row.MapPoint, nil
 }
-func loadPoints(tx *gorm.DB, targets map[string]*Contact) error {
+func loadPoints(tx *gorm.DB, targets map[string]**MapPoint) error {
 	if len(targets) == 0 {
 		return nil
 	}
@@ -83,8 +84,57 @@ func loadPoints(tx *gorm.DB, targets map[string]*Contact) error {
 	for i := range points {
 		p := &points[i]
 		if destination := targets[p.Reference]; destination != nil {
-			destination.Location = &p.MapPoint
+			*destination = &p.MapPoint
 		}
 	}
 	return nil
+}
+
+// A supplemental point belongs only to this active order. It cannot
+// overwrite a customer pin, seed an address book, or be saved after a transfer.
+func (s *Service) SetDestination(ctx context.Context, actor Scope, id string, version int64, location MapPoint) error {
+	if !actor.Merchant || actor.CustomerID == 0 {
+		return Forbidden
+	}
+	if !location.valid() || version <= 0 {
+		return Invalid
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		a, err := actor.verify(tx, false)
+		if err != nil {
+			return err
+		}
+		var o Order
+		if err = locked(a.orders(tx)).Where("id = ?", id).Take(&o).Error; err != nil {
+			return notFound(err)
+		}
+		if !a.owner() {
+			// Check the current assignee again after acquiring the order lock.
+			var x OrderInfo
+			if err = locked(tx).Where("order_id = ?", id).Take(&x).Error; err != nil {
+				return notFound(err)
+			}
+			if x.Courier != a.Code || a.Role != RoleCourier {
+				return Forbidden
+			}
+		}
+		if o.UpdatedAt != version || (o.State != "accepted" && o.State != "scheduled" && o.State != "delivering") {
+			return Conflict
+		}
+		pin, err := getPoint(tx, "o:"+id)
+		if err != nil {
+			return err
+		}
+		if pin != nil {
+			return Conflict
+		}
+		if err = putPoint(tx, "d:"+id, &location); err != nil {
+			return err
+		}
+		now := s.Now().UnixMilli()
+		if err = tx.Model(&o).UpdateColumn("updated_at", max(o.UpdatedAt+1, now)).Error; err != nil {
+			return err
+		}
+		return entry(tx, a, Entry{Reference: id, Category: "orders", Kind: "destination", CreatedAt: now})
+	})
 }

@@ -133,6 +133,7 @@ func (a *API) routes() *gin.Engine {
 	staff := user.Group("/staff", a.staff, a.protectAction)
 	staff.POST("/subscribe", a.subscribe)
 	staff.GET("/destinations", a.destinations)
+	staff.PUT("/orders/:id/destination", a.setDestination)
 	a.registerStation(staff)
 	merchant := v.Group("/merchant", a.merchant, a.protectAction)
 	merchant.DELETE("/session", a.webLogout)

@@ -13,7 +13,7 @@
     <view class="split heading">
       <view>
         <view class="strong">{{owner ? '全站配送' : '我的配送'}} · {{total}} 单</view>
-        <view class="muted caption">{{!hasMap ? '当前环境无法显示地图，可复制地址' : count ? count + ' 单已标点，按送达时间排列' : '顾客未标点，可复制地址到地图软件'}}</view>
+        <view class="muted caption">{{!hasMap ? '当前环境无法显示地图，可复制地址' : estimates ? confirmed + ' 单已标点，' + estimates + ' 单仅估算区域' : count ? count + ' 单已标点，按送达时间排列' : '尚无标点，可在地图补点后导航'}}</view>
       </view>
       <button class="blue label" wx:if="{{count > 1 && hasMap}}" bindtap="overview">查看全图</button>
       <button class="blue label" bindtap="refresh">刷新</button>
@@ -25,9 +25,11 @@
           <view class="split caption"><text class="muted">{{item.slot}}</text><text class="muted truncate">{{item.label}}</text></view>
           <view class="address strong">{{item.address}}</view>
           <view class="row actions">
-            <button wx:if="{{item.point}}" class="direction" catchtap="route" data-id="{{item.id}}" data-action="navigate"><image src="/assets/icons/location-blue.png" />导航</button>
+            <button wx:if="{{item.navigable}}" class="direction" catchtap="route" data-id="{{item.id}}" data-action="navigate"><image src="/assets/icons/location-blue.png" />导航</button>
+            <button class="blue" wx:if="{{!item.customerPin && hasMap}}" catchtap="route" data-id="{{item.id}}" data-action="pin">{{item.navigable ? '调整补点' : '地图补点'}}</button>
             <button class="blue" catchtap="route" data-id="{{item.id}}" data-action="copy">复制地址</button>
             <text wx:if="{{!item.point}}" class="muted caption">未标点</text>
+            <text wx:elif="{{item.estimate}}" class="estimate caption">约{{item.estimate}}</text>
           </view>
         </view>
       </view>

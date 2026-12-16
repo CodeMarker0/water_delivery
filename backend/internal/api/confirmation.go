@@ -17,12 +17,12 @@ import (
 // Keep single-use confirmation atomic on Redis 6.0 as well.
 var consumeApproval = redis.NewScript(`local val=redis.call('GET',KEYS[1]); if val then redis.call('DEL',KEYS[1]) end; return val`)
 
-func (a *API) confirmIdentity(c *gin.Context) bool {
+func (a *API) confirmedIdentity(c *gin.Context) (string, bool) {
 	who := scope(c)
 	openid, err := a.openID(c.Request.Context(), c.GetHeader("X-WeChat-Confirm"))
 	if errors.Is(err, wechatUnavailable) {
 		reject(c, 503, "proof_unavailable", "微信身份核对暂不可用，请稍后再试")
-		return false
+		return "", false
 	}
 	var n int64
 	if err == nil {
@@ -30,17 +30,17 @@ func (a *API) confirmIdentity(c *gin.Context) bool {
 			Where("id = ? AND subject = ?", who.CustomerID, digest("wx:"+a.cfg.AppID+":"+openid)).Count(&n).Error
 		if err != nil {
 			fail(c, err)
-			return false
+			return "", false
 		}
 	}
 	if err != nil || n != 1 {
 		if !a.audit(c, who, "identity_denied", "") {
-			return false
+			return "", false
 		}
 		reject(c, 403, "confirm_identity", "请用本人的微信重新确认，或更新小程序后重试")
-		return false
+		return "", false
 	}
-	return true
+	return openid, true
 }
 
 func (a *API) protectAction(c *gin.Context) {
@@ -64,7 +64,7 @@ func (a *API) protectAction(c *gin.Context) {
 		return
 	}
 	if !actor.Web {
-		if !a.confirmIdentity(c) {
+		if _, ok := a.confirmedIdentity(c); !ok {
 			return
 		}
 		c.Next()
@@ -127,7 +127,7 @@ func (a *API) actionSummary(c *gin.Context, action string, raw []byte) (string, 
 			return "关闭自动接单", nil
 		}
 		if in.ClearCenter {
-			return "恢复全国地图", nil
+			return "移除默认地图中心", nil
 		}
 		if in.Center != nil {
 			return fmt.Sprintf("调整公开地图中心 · %.5f，%.5f", in.Center.Latitude, in.Center.Longitude), nil

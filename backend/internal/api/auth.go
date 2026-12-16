@@ -34,6 +34,7 @@ type loginResult struct {
 	Token     string `json:"token"`
 	DeviceKey string `json:"deviceKey,omitempty"`
 	ExpiresIn int    `json:"expiresIn"`
+	Staff     bool   `json:"staff,omitempty"`
 }
 
 func secret() string {
@@ -123,7 +124,7 @@ func (a *API) login(c *gin.Context) {
 			return
 		}
 		subject = digest("wx:" + a.cfg.AppID + ":" + id)
-		if a.cfg.PayEnabled || a.cfg.TemplateID != "" || a.cfg.PhoneEnabled {
+		if a.cfg.PayEnabled || a.cfg.PhoneEnabled {
 			recipient, err = a.sealID(id)
 			if err != nil {
 				fail(c, err)
@@ -141,6 +142,14 @@ func (a *API) login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// A hint for foreground notification polling only. Staff endpoints
+	// still verify the role and session on each request.
+	member, err := a.shop.Member(ctx, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	result.Staff = !perm.Suspended && (member.Role == shop.RoleOwner || member.Role == shop.RoleCourier)
 	result.Token = secret()
 	result.ExpiresIn = int(sessionLifetime / time.Second)
 	err = a.cache.Set(ctx, a.sessionKey(result.Token), strconv.FormatUint(id, 10)+":"+perm.Version, sessionLifetime).Err()

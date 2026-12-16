@@ -20,7 +20,7 @@ type DispatchSettings struct {
 	Version         uint64   `gorm:"not null" json:"version"`
 }
 
-// A missing center is serialized as null so clients start on the national map.
+// A missing center is serialized as null so clients can choose a delivery region.
 func (d DispatchSettings) Center() *MapPoint {
 	if d.CenterLatitude == nil || d.CenterLongitude == nil {
 		return nil
@@ -68,7 +68,7 @@ func (s *Service) ConfigureDispatch(ctx context.Context, actor Scope, in Dispatc
 			return DispatchChanged
 		}
 		changes := map[string]any{"version": settings.Version + 1}
-		note := "恢复全国地图"
+		note := "移除默认地图中心"
 		if in.AutoAccept != nil {
 			changes["auto_accept"] = *in.AutoAccept
 			note = "关闭自动接单"
@@ -165,15 +165,16 @@ func (s *Service) Signals(ctx context.Context, a Scope) ([]Signal, error) {
 // Destination is the entire payload for one stop on the staff map.
 // No recipient name, phone, door code from notes or payment details.
 type Destination struct {
-	ID          string    `json:"id"`
-	State       string    `json:"state"`
-	SlotID      string    `json:"slotId"`
-	StartsAt    int64     `json:"startsAt"`
-	EndsAt      int64     `json:"endsAt"`
-	Area        string    `json:"area"`
-	Room        string    `json:"room"`
-	CourierName string    `json:"courierName"`
-	Location    *MapPoint `json:"location,omitempty" gorm:"-"`
+	ID               string    `json:"id"`
+	State            string    `json:"state"`
+	SlotID           string    `json:"slotId"`
+	StartsAt         int64     `json:"startsAt"`
+	EndsAt           int64     `json:"endsAt"`
+	Area             string    `json:"area"`
+	Room             string    `json:"room"`
+	CourierName      string    `json:"courierName"`
+	Location         *MapPoint `json:"location,omitempty" gorm:"-"`
+	DeliveryLocation *MapPoint `json:"deliveryLocation,omitempty" gorm:"-"`
 }
 
 const MapPageSize = 50
@@ -189,6 +190,7 @@ func (s *Service) Destinations(ctx context.Context, actor Scope, offset int) ([]
 	query := s.DB.WithContext(ctx).Table("orders AS o").
 		Joins("JOIN order_infos AS i ON i.order_id=o.id").
 		Joins("LEFT JOIN delivery_points AS p ON p.reference=CONCAT('o:',o.id)").
+		Joins("LEFT JOIN delivery_points AS d ON d.reference=CONCAT('d:',o.id)").
 		Where("o.state IN ?", []string{"accepted", "scheduled", "delivering"})
 	if !actor.owner() {
 		query = query.Where("i.courier = ?", actor.Code)
@@ -196,10 +198,12 @@ func (s *Service) Destinations(ctx context.Context, actor Scope, offset int) ([]
 	var rows []struct {
 		Destination
 		Latitude, Longitude float64
+		StaffLat, StaffLng  float64
 	}
 	err := query.Select(`o.id, o.state, o.slot_id, o.starts_at, o.ends_at,
         o.delivery_area AS area, o.delivery_room AS room, i.courier_name,
-        COALESCE(p.latitude,0) AS latitude, COALESCE(p.longitude,0) AS longitude`).
+        COALESCE(p.latitude,0) AS latitude, COALESCE(p.longitude,0) AS longitude,
+        COALESCE(d.latitude,0) AS staff_lat, COALESCE(d.longitude,0) AS staff_lng`).
 		Order("o.ends_at,o.id").Offset(offset).Limit(MapPageSize + 1).Scan(&rows).Error
 	if err != nil {
 		return nil, false, err
@@ -212,8 +216,11 @@ func (s *Service) Destinations(ctx context.Context, actor Scope, offset int) ([]
 	for _, r := range rows {
 		d := r.Destination
 		point := MapPoint{Latitude: r.Latitude, Longitude: r.Longitude}
+		staffPoint := MapPoint{Latitude: r.StaffLat, Longitude: r.StaffLng}
 		if point.valid() {
 			d.Location = &point
+		} else if staffPoint.valid() {
+			d.DeliveryLocation = &staffPoint
 		}
 		stops = append(stops, d)
 	}

@@ -13,7 +13,8 @@
 .number { flex:none; min-width:50rpx; height:50rpx; padding:0 10rpx; border-radius:30rpx; background:#ebedf1; font-size:25rpx; margin:4rpx 22rpx 0 0; font-weight:600; }
 .current .number { background:var(--blue); color:white; }
 .address { font-size:32rpx; margin-top:5rpx; word-break:break-all; }
-.actions { margin-top:8rpx; gap:28rpx; }
+.actions { margin-top:8rpx; gap:24rpx; flex-wrap:wrap; }
+.estimate { color:#925000; }
 .actions button, .pagination { font-size:27rpx; }
 .actions button { min-height:70rpx; }
 .direction { color:var(--blue); font-weight:550; }

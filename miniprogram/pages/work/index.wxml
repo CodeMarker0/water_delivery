@@ -40,13 +40,14 @@
     </view>
     <view class="split remind">
       <view class="fill">
-        <view class="label strong">{{templateId ? '微信接单提醒' : '工作台自动刷新'}}</view>
-        <view class="small muted">{{templateId ? '新单或派单提醒剩余 ' + member.subscriptions + ' 次' : '每 10 秒刷新，微信推送未配置'}}</view>
+        <view class="label strong">{{templateId ? '微信新单提醒' : '小程序内提醒'}}</view>
+        <view class="small muted">{{templateId ? '还可提醒 ' + member.subscriptions + ' 次' : '每 10 秒检查新单'}}</view>
       </view>
       <button class="label muted pause" wx:if="{{templateId && member.subscriptions}}" bindtap="unsubscribe">暂停</button>
-      <button class="label blue" wx:if="{{templateId}}" bindtap="subscribe">订阅一次</button>
+      <button class="label blue" wx:if="{{templateId}}" bindtap="subscribe" disabled="{{subscribing}}" loading="{{subscribing}}">订阅一次</button>
       <button class="label blue" wx:else bindtap="reload">刷新</button>
     </view>
+    <view class="split remind-detail"><text class="fill muted">{{templateId ? '每次授权可收一条微信新单或派单提醒' : '微信订阅暂不可用'}}</text><button class="blue" bindtap="previewReminder">预览站内提醒</button></view>
     <button class="group split review-link" wx:if="{{owner && summary.reviewing}}" bindtap="filter" data-id="{{filter === 'review' ? 'active' : 'review'}}">
       <text>待核实 · {{summary.reviewing}} 笔</text><view class="row blue">{{filter === 'review' ? '返回进行中' : '立即查看'}}<template is="chevron" /></view>
     </button>
@@ -66,8 +67,11 @@
         <button class="direction row" wx:if="{{order.pinned}}" data-id="{{order.id}}" data-action="navigate" bindtap="route">
           <image src="/assets/icons/location-blue.png" />地图导航
         </button>
+        <button class="{{order.pinned ? 'copy-address blue' : 'direction row'}}" wx:if="{{!order.customerPin}}" data-id="{{order.id}}" data-action="pin" bindtap="route">
+          <image wx:if="{{!order.pinned}}" src="/assets/icons/location-blue.png" />{{order.pinned ? '调整补点' : '地图补点'}}
+        </button>
         <button class="copy-address blue" data-id="{{order.id}}" data-action="copy" bindtap="route">复制地址</button>
-        <text class="small muted" wx:if="{{!order.pinned}}">顾客未标点，可粘贴到地图</text>
+        <text class="small muted" wx:if="{{!order.pinned}}">顾客未标点</text>
       </view>
       <view class="remarks" wx:if="{{order.note}}">{{order.note}}</view>
       <view class="lines divider-top">
@@ -84,7 +88,8 @@
       <view class="row actions" wx:if="{{order.actions.length}}">
         <button wx:for="{{order.actions}}" wx:key="key" class="act {{item.primary ? 'primary' : ''}} {{item.key === 'cancel' ? 'cancel' : ''}}" disabled="{{updating}}" data-id="{{order.id}}" data-action="{{item.key}}" bindtap="act" hover-class="squish">{{item.label}}</button>
       </view>
-      <view class="small muted order-id">{{order.time}} · {{order.id}}</view>
+      <view class="small muted order-id"><text wx:if="{{order.ticket}}">单号 {{order.ticket}} · </text>{{order.time}}</view>
+      <view class="small muted">{{order.id}}</view>
     </view>
     <button wx:if="{{more}}" class="secondary" bindtap="more">加载更多订单</button>
   </block>

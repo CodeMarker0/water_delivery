@@ -143,6 +143,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | GET / PUT | `/merchant/dispatch-settings` | 老板查看和调整自动接单、默认地图中心。变更需确认 |
 | GET | `/merchant/signals` | 最近 100 条当前相关提醒，仅含订单 ID 和类型。订单列表传 `signals=1` 也可一并读取 |
 | GET | `/staff/destinations` | 按送达时间查地图任务，`offset` 分页，每页 50 单。送水工限本人负责的任务，老板查全站 |
+| PUT | `/staff/orders/:id/destination` | 仅老板或该单的实际配送员可以在没有顾客标点时补点，传入订单 `updatedAt` 作为 `version` 并附 `location` |
 | POST | `/staff/orders/:id/claim` | 本人认领系统已接、尚未分配的订单，保留原预约时段 |
 | POST | `/merchant/orders/:id/accept` | 接单。预约单进入 `scheduled`，即时单进入 `accepted` |
 | POST | `/merchant/orders/:id/dispatch` | 开始配送，状态变为 `delivering` |
@@ -161,7 +162,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | GET / PUT | `/merchant/offers` | 读取或配置充值加赠、新客与推荐优惠 |
 | POST | `/merchant/coupons` | 按会员编号发券，需要 `Idempotency-Key` |
 
-小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可以通过会员详情管理他人，涉及老板权限必须传入匹配的 `confirmCode`，请求和结果都有权限检查。微信模式只允许通过会员详情调整身份。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。员工身份不能通过订单或登录请求体传入。
+小程序工作台将 `/merchant` 前缀换为 `/staff`，使用个人登录令牌。送水工只可查团队和相关订单、接单、指派尚未分配的自接订单、配送和确认收款。老板可以通过会员详情管理他人，涉及老板权限必须传入匹配的 `confirmCode`，请求和结果都有权限检查。微信模式只允许通过会员详情调整身份。`POST /staff/subscribe` 记录员工对配置模板的订阅选择。新授权须带本人的一次性 `X-WeChat-Confirm`。只有员工会收到 `templateId`，会话响应的 `staff` 布尔值仅提示客户端是否需要查询前台提醒，服务端逐请求检查权限。员工身份不能通过订单或登录请求体传入。
 
 开发环境可启用自动授予首位管理员。微信生产模式使用 `auth.first_user_admin: false`，首次绑定见[服务器初始化说明](../deploy/README.md#管理与验证)。已有站点升级不重分配角色。商品图片可单独指定 `storage.product_image_dir`，详见[部署说明](../deploy/README.md#商品图存储)。
 
@@ -177,7 +178,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 ### 新增地址
 
-`location` 可省略，使用顾客在微信地图上选择的 GCJ-02 经纬度。服务校验经纬度范围并保留六位小数。编辑时可传 `removeLocation: true` 移除，旧客户端保留相同地址文字且没有提交坐标时沿用原标点。订单保留独立的配送坐标，取消或送达时删除该副本。标点不参与定价或配送范围校验。
+`location` 可省略，使用顾客在微信地图上选择的 GCJ-02 经纬度。服务校验经纬度范围并保留六位小数。编辑时可传 `removeLocation: true` 移除，旧客户端保留相同地址文字且没有提交坐标时沿用原标点。订单保留独立的配送坐标，取消或送达时删除该副本。工作台的 `deliveryLocation` 表示员工补点，只在仍有权限的员工接口中返回，独立于顾客的 `address.location`。网页和小程序工作台的数字单号 `ticket` 与微信模板保持一致，由下单日期和不可变的首条商品行编号生成。标点不参与定价或配送范围校验。
 
 ```json
 {"name":"林小满","phone":"13800006218","area":"云栖花园","room":"3 幢 1 单元 602 室","tag":"家","isDefault":true,"location":{"latitude":31.23,"longitude":121.47}}

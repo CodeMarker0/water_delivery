@@ -1,5 +1,6 @@
 <page-meta page-style="{{sheet ? 'overflow:hidden' : ''}}" />
 <import src="../../ui/shop.wxml" />
+<staff-banner top="{{nav.total}}" />
 <view class="home-bar {{solid ? 'solid' : ''}}" style="padding-top:{{nav.status}}px">
   <view class="row" style="height:{{nav.bar}}px">
     <view wx:if="{{catalogOnly}}" class="row destination" style="max-width:{{nav.usable}}px">

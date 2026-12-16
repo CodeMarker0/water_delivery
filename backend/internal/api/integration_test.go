@@ -142,9 +142,10 @@ func (s *testAPI) cleanupLogin(t *testing.T, user loginResult, subject string) {
 		myOrders := s.db.Model(&shop.Order{}).Select("id").Where("customer_id IN (?)", userIDs)
 		codes := s.db.Model(&shop.Member{}).Select("code").Where("customer_id IN (?)", userIDs)
 		dbAddresses := s.db.Model(&shop.Address{}).Select("CONCAT('a:',id)").Where("customer_id IN (?)", userIDs)
+		staffPoints := s.db.Model(&shop.Order{}).Select("CONCAT('d:',id)").Where("customer_id IN (?)", userIDs)
 		dbOrders := s.db.Model(&shop.Order{}).Select("CONCAT('o:',id)").Where("customer_id IN (?)", userIDs)
 		for _, err := range []error{
-			s.db.Where("reference IN (?) OR reference IN (?)", dbAddresses, dbOrders).Delete(&shop.DeliveryPoint{}).Error,
+			s.db.Where("reference IN (?) OR reference IN (?) OR reference IN (?)", dbAddresses, dbOrders, staffPoints).Delete(&shop.DeliveryPoint{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.StaffAccess{}).Error,
 			s.db.Where("actor IN (?) OR target IN (?) OR target IN (?)", codes, codes, myOrders).Delete(&shop.AuditEvent{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberVisit{}).Error,

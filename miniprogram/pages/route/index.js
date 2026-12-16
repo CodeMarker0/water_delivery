@@ -1,18 +1,20 @@
 const ui = require('../../lib/ui')
 const remote = require('../../lib/remote')
 const destination = require('../../lib/destination')
+const places = require('../../lib/places')
 const { serverDelivery } = require('../../lib/time')
 
 function markers(stops, selected) {
   const pins = stops.filter(s => s.point).map(s => {
     const active = s.id === selected
-    const size = active ? 32 : 26
+    const size = s.estimate ? 1 : active ? 32 : 26
     return {
       latitude: s.point.latitude, longitude: s.point.longitude, id: s.number, width: size, height: size, zIndex: active ? 2 : 1,
       iconPath: '../../assets/icons/location' + (active ? '-blue' : '') + '.png',
       callout: {
-        content: String(s.number), display: 'ALWAYS', padding: 5, fontSize: 13,
-        borderRadius: 8, bgColor: active ? '#087af6' : '#ffffff', color: active ? '#ffffff' : '#14161b'
+        content: s.estimate ? s.number + ' 约' + s.estimate : String(s.number), display: 'ALWAYS', padding: 5, fontSize: 13,
+        borderRadius: 8, bgColor: s.estimate ? '#fff1d7' : active ? '#087af6' : '#ffffff',
+        color: s.estimate ? '#934f00' : active ? '#ffffff' : '#14161b'
       }
     }
   })
@@ -42,26 +44,35 @@ Page({
       const result = await remote.fetchData('/staff/destinations?offset=' + offset)
       if (req !== this.request || !this.visible) return
       if (offset && !result.stops.length) return this.load(0)
-      const stops = result.stops.map((s, index) => ({
-        id: s.id, number: offset + index + 1, point: destination.point(s.location),
-        address: s.area + ' ' + s.room, slot: serverDelivery(s),
-        label: result.owner ? s.courierName || '待指派' : s.state === 'delivering' ? '配送中' : '待出发'
-      }))
+      const stops = result.stops.map((s, index) => {
+        const exact = destination.point(s.location) || destination.point(s.deliveryLocation)
+        const region = !exact && places.infer(s.area, remote.mapCenter())
+        return {
+          id: s.id, number: offset + index + 1, point: exact || destination.point(region), customerPin: !!s.location,
+          estimate: region ? region.name : '', zoom: region ? region.scale : 17, navigable: !!exact,
+          address: s.area + ' ' + s.room, slot: serverDelivery(s),
+          label: result.owner ? s.courierName || '待指派' : s.state === 'delivering' ? '配送中' : '待出发'
+        }
+      })
       const pins = stops.filter(s => s.point)
       const keep = stops.find(s => s.id === this.data.selected)
       const target = keep || pins[0] || stops[0]
       const selected = target ? target.id : ''
       const reset = !keep || this.data.count !== pins.length ||
-        stops.some((s, i) => this.data.stops[i]?.id !== s.id)
+        stops.some((s, i) => {
+          const old = this.data.stops[i]
+          return !old || old.id !== s.id || old.point?.latitude !== s.point?.latitude || old.point?.longitude !== s.point?.longitude
+        })
       const changes = {
-        stops, total: stops.length, selected, count: pins.length,
+        stops, total: stops.length, selected, count: pins.length, estimates: pins.filter(s => s.estimate).length,
+        confirmed: pins.filter(s => s.navigable).length,
         ready: true, error: '', owner: result.owner, offset, more: result.more, limit: result.limit
       }
       if (reset) {
         changes.anchor = target ? 'stop' + target.number : ''
         Object.assign(changes, pins[0] ? pins[0].point : { latitude: 0, longitude: 0 })
         changes.points = pins.length > 1 ? pins.map(s => s.point) : []
-        changes.scale = 15
+        changes.scale = pins[0] && pins[0].estimate ? pins[0].zoom : 15
       }
       changes.markers = markers(stops, selected)
       this.setData(changes)
@@ -86,12 +97,12 @@ Page({
     if (!stop) return
     const changes = { selected: stop.id, markers: markers(this.data.stops, stop.id) }
     if (onMap) changes.anchor = 'stop' + stop.number
-    else if (stop.point) Object.assign(changes, stop.point, { scale: 17, points: [] })
+    else if (stop.point) Object.assign(changes, stop.point, { scale: stop.zoom, points: [] })
     this.setData(changes)
   },
   overview() {
     const points = this.data.stops.filter(s => s.point).map(s => s.point)
-    if (points.length) this.setData({ ...points[0], scale: 15, points: points.length > 1 ? points : [] })
+    if (points.length) this.setData({ ...points[0], scale: points.length === 1 ? this.data.stops.find(s => s.point).zoom : 15, points: points.length > 1 ? points : [] })
   },
   async route(e) {
     const { id, action } = e.currentTarget.dataset

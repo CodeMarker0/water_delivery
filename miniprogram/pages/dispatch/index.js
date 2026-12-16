@@ -52,7 +52,7 @@ Page({
       if (!this.closed) this.pendingCenter = point
     })
   },
-  clear() { this.confirm('恢复全国地图？', '顾客已保存的地址与标点不受影响。', { clearCenter: true }) },
+  clear() { this.confirm('移除默认中心？', '可按收货地址估算区域或手动搜索，不影响已有标点。', { clearCenter: true }) },
   view() {
     const point = destination.point(this.data.center)
     if (point && wx.openLocation) wx.openLocation({ ...point, name: '默认地图中心', scale: 14 })

@@ -145,3 +145,79 @@ test('only the owner can release a held order and customers can follow its statu
   assert.deepEqual(renderOrder(order, { role: 'owner' }).actions.map(a => a.key), ['cancel', 'approve'])
   assert.equal(stages.review.step, 1)
 })
+
+test('subscribe requires a tap and fresh WeChat proof for each accepted request, never for a refusal', async () => {
+  const { page, calls, reply, pending } = setup()
+  const p = page('work')
+  p.setData({ ready: true, templateId: 'sample-template', member: { role: 'owner' } })
+  const permissions = []
+  let reloads = 0, modals = 0
+  p.reload = async () => reloads++
+  wx.showModal = () => modals++
+  wx.requestSubscribeMessage = opts => permissions.push(opts)
+  assert.equal(permissions.length, 0)
+  p.subscribe()
+  p.subscribe()
+  assert.equal(permissions.length, 1)
+  assert.deepEqual(permissions[0].tmplIds, ['sample-template'])
+  await permissions[0].success({ 'sample-template': 'reject' })
+  assert.equal(modals, 1)
+  assert.equal(calls.length, 0)
+  assert.equal(p.data.subscribing, false)
+  p.subscribe()
+  const accepted = permissions[1].success({ 'sample-template': 'accept' })
+  await tick()
+  assert.equal(calls.at(-1).name, '/staff/subscribe')
+  assert.equal(pending[0].header['X-WeChat-Confirm'], 'grant-2')
+  assert.deepEqual(pending[0].data, { templateId: 'sample-template', enabled: true })
+  reply({},204)
+  await accepted
+  assert.equal(reloads, 1)
+  assert.equal(p.data.subscribing, false)
+})
+
+test('foreground alerts are staff-only, drop stale responses and do not compete with workbench polling', async t => {
+  setup()
+  const api = require(root + '/lib/api')
+  const alerts = require(root + '/lib/staff-alerts')
+  let staff = false, send
+  const updates = []
+  const requests = []
+  t.mock.method(api, 'staff', () => staff)
+  t.mock.method(api, 'request', async path => {
+    requests.push(path)
+    return new Promise(resolve => { send = signals => resolve({ signals }) })
+  })
+  const unsubscribe = alerts.listen(out => updates.push(out))
+  t.after(() => { alerts.stop(); unsubscribe() })
+  const start = async () => { alerts.start(Promise.resolve(true)); await tick() }
+  await start()
+  assert.equal(requests.length, 0)
+  staff = true
+  await start()
+  assert.deepEqual(requests, ['/staff/signals'])
+  send([])
+  await tick()
+  alerts.stop()
+  await start()
+  const first = { kind: 'new', id: 'O1' }
+  send([first])
+  await tick()
+  assert.deepEqual(updates, [{ kind: 'new', title: '有新的送水订单' }])
+  alerts.work(true)
+  await start()
+  assert.equal(requests.length, 2)
+  alerts.receive([first])
+  alerts.assignedHere(first.id)
+  alerts.receive([{ ...first, kind: 'assign' }])
+  assert.equal(updates.length, 1)
+  alerts.work(false)
+  await start()
+  alerts.stop()
+  send([{ id: 'O2', kind: 'new' }])
+  await tick()
+  assert.equal(updates.length, 1)
+  alerts.preview()
+  assert.equal(updates.at(-1).kind, 'preview')
+  assert.equal(requests.length, 3)
+})

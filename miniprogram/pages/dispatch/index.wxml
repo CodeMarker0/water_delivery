@@ -13,17 +13,17 @@
     <view class="group">
       <view class="cell split" bindtap="select" hover-class="pressed">
         <text>默认地图中心</text>
-        <view class="row"><text class="label blue">{{center ? '已设置 · 更改' : '全国地图 · 设置'}}</text><template is="chevron" /></view>
+        <view class="row"><text class="label blue">{{center ? '已设置 · 更改' : '按地址估算 · 设置'}}</text><template is="chevron" /></view>
       </view>
       <button wx:if="{{center}}" bindtap="view" class="cell split">查看地图中心<image src="/assets/icons/location-blue.png" /></button>
-      <button wx:if="{{center}}" class="cell blue" disabled="{{busy}}" bindtap="clear">恢复全国地图</button>
+      <button wx:if="{{center}}" class="cell blue" disabled="{{busy}}" bindtap="clear">移除默认中心</button>
     </view>
-    <view class="caption hint">选择常用配送区域内的公共地标，顾客打开地图时可更快找到收货位置。此设置不会限制配送范围。</view>
+    <view class="caption hint">地址缺少城市或区县时，优先从这里开始选点。请选择公共地标，顾客会看到这个位置。</view>
     <view class="manage-title">新单提醒</view>
     <view class="group">
-      <view class="cell split">工作台提醒<text class="muted label">打开时自动刷新</text></view>
+      <view class="cell split">小程序内提醒<text class="muted label">打开小程序时提醒</text></view>
       <view class="cell split">微信订阅消息<text class="muted label">{{notificationsEnabled ? '请在工作台订阅' : '未配置'}}</text></view>
     </view>
-    <view class="caption hint">{{notificationsEnabled ? '订阅后，新单提醒发送给有订阅次数的员工，派单只通知对应配送人。' : '当前离开工作台后不会收到微信推送。可在电脑网页后台开启浏览器提醒。'}}</view>
+    <view class="caption hint">{{notificationsEnabled ? '订阅后，新单提醒发送给有订阅次数的员工，派单只通知对应配送人。' : '离开小程序后暂时收不到微信推送。可在电脑网页后台开启浏览器提醒。'}}</view>
   </block>
 </view>

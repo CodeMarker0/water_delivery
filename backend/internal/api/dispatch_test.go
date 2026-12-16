@@ -182,6 +182,7 @@ func TestDeliveryPinVisibilityAndClaimRace(t *testing.T) {
 	s.check(t, 403, "GET", "/staff/destinations", buyer, "", nil, nil)
 	s.check(t, 400, "GET", "/staff/destinations?offset=-1", owner, "", nil, nil)
 	stops(owner, 1)
+	s.check(t, 409, "PUT", "/staff/orders/"+o.ID+"/destination", owner, "", gin.H{"location": pin, "version": o.UpdatedAt}, nil)
 	stops(workers[0], 0)
 	if raw := s.request("GET", "/staff/destinations", owner, "", nil).Body.String(); strings.Contains(raw, "小林") || strings.Contains(raw, "13900000000") || strings.Contains(raw, "门口") {
 		t.Fatal("map included private fields")
@@ -288,5 +289,61 @@ func TestDeliveryPinVisibilityAndClaimRace(t *testing.T) {
 	var kept int64
 	if err := s.db.Model(&shop.DeliveryPoint{}).Where("reference IN ?", []string{"a:" + addr.ID, "o:" + o.ID}).Count(&kept).Error; err != nil || kept != 0 {
 		t.Fatalf("retained %d expired pins: %v", kept, err)
+	}
+}
+
+func TestStaffCanMarkOnlyTheirActiveUnpinnedOrder(t *testing.T) {
+	s := setup(t)
+	owner, buyer, alice, bob := s.login(t).Token, s.login(t).Token, s.login(t).Token, s.login(t).Token
+	s.grant(t, &owner, "owner", "老板")
+	s.grant(t, &alice, "courier", "甲")
+	bobCode := s.grant(t, &bob, "courier", "乙")
+	address := s.address(t, buyer)
+	var o shop.Order
+	s.check(t, 201, "POST", "/orders", buyer, secret(), gin.H{"addressId": address, "items": gin.H{"island": 1}, "returns": 1, "slotId": "soon", "expectedTotal": 1800}, &o)
+	base := "/staff/orders/" + o.ID
+	pin := shop.MapPoint{Latitude: 31.231, Longitude: 121.478}
+	set := func(want int, user string, version int64) {
+		t.Helper()
+		s.check(t, want, "PUT", base+"/destination", user, "", gin.H{"location": pin, "version": version}, nil)
+	}
+	set(403, buyer, o.UpdatedAt)
+	set(403, alice, o.UpdatedAt)
+	s.check(t, 200, "POST", base+"/claim", alice, "", nil, &o)
+	if o.Ticket == "" {
+		t.Fatal("missing staff order ticket")
+	}
+	ticket := o.Ticket
+	s.check(t, 400, "PUT", base+"/destination", alice, "", gin.H{"version": o.UpdatedAt}, nil)
+	set(404, bob, o.UpdatedAt)
+	set(204, alice, o.UpdatedAt)
+	set(409, owner, o.UpdatedAt)
+	for _, route := range []string{"/orders/" + o.ID, "/addresses"} {
+		raw := s.request("GET", route, buyer, "", nil)
+		if raw.Code != 200 || strings.Contains(raw.Body.String(), "deliveryLocation") || strings.Contains(raw.Body.String(), "latitude") || strings.Contains(raw.Body.String(), "ticket") {
+			t.Fatalf("staff marker or ticket leaked to %s", route)
+		}
+	}
+	var jobs struct{ Stops []shop.Destination }
+	s.check(t, 200, "GET", "/staff/destinations", alice, "", nil, &jobs)
+	if len(jobs.Stops) != 1 || jobs.Stops[0].Location != nil || jobs.Stops[0].DeliveryLocation == nil || *jobs.Stops[0].DeliveryLocation != pin {
+		t.Fatal("staff marker confused with a customer pin")
+	}
+	var refreshed shop.Order
+	s.check(t, 200, "GET", base, owner, "", nil, &refreshed)
+	if refreshed.Ticket != ticket || refreshed.Address.Location != nil || refreshed.DeliveryLocation == nil || *refreshed.DeliveryLocation != pin {
+		t.Fatal("marker missing from active order")
+	}
+	var changed shop.Order
+	s.check(t, 200, "POST", base+"/assign", owner, "", gin.H{"code": bobCode}, &changed)
+	set(404, alice, changed.UpdatedAt)
+	set(409, bob, refreshed.UpdatedAt)
+	pin.Longitude = 121.479
+	set(204, bob, changed.UpdatedAt)
+	s.check(t, 200, "POST", "/orders/"+o.ID+"/cancel", buyer, "", nil, nil)
+	set(409, owner, changed.UpdatedAt)
+	var remaining int64
+	if err := s.db.Model(&shop.DeliveryPoint{}).Where("reference=?", "d:"+o.ID).Count(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatalf("retained expired staff pin: %v", err)
 	}
 }

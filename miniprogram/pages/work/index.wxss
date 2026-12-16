@@ -35,6 +35,8 @@
 .small { font-size: 23rpx; }
 .remind button { padding: 18rpx 8rpx; }
 .remind .pause { margin-right: 18rpx; }
+.remind-detail { margin:-6rpx 12rpx 0; gap:16rpx; line-height:1.5; font-size:23rpx; }
+.remind-detail button { flex:none; padding:12rpx 8rpx; font-size:24rpx; }
 .tabs { position: sticky; z-index: 4; padding: 24rpx 0; background: var(--paper); }
 .tabs button { font-size: 27rpx; color: #62666e; height: 72rpx; border-radius: 36rpx; }
 .tabs .active { color: white; font-weight: 600; background: #171b24; }

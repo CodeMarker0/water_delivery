@@ -1,0 +1,8 @@
+<view class="banner" wx:if="{{message}}" style="top:{{top + 6}}px" catchtap="open" role="alert">
+  <view class="symbol"><image src="/assets/icons/water-active.png" /></view>
+  <view class="text">
+    <view class="title">{{message.title}}</view>
+    <view class="caption">{{message.kind === 'preview' ? '仅预览，没有下单或发送微信消息' : '轻点查看水站工作台'}}</view>
+  </view>
+  <button aria-label="关闭提醒" catchtap="dismiss"><image src="/assets/icons/close.png" /></button>
+</view>

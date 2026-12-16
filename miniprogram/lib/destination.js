@@ -16,7 +16,7 @@ function pick(options, onChoose) {
     events: {
       chosen(data) {
         const pin = data && point(data.point)
-        if (pin) onChoose({ point: pin, label: data.label || '' })
+        if (pin && onChoose) onChoose({ point: pin, label: data.label || '' })
       }
     },
     success(res) {
@@ -40,7 +40,7 @@ function fallback(address) {
   })
 }
 async function route(id, action, active = () => true) {
-  if (!id || !['navigate', 'copy', 'call'].includes(action)) return
+  if (!id || !['navigate', 'copy', 'call', 'pin'].includes(action)) return
   // Revalidate assignment before exposing a destination from an old screen.
   const order = await remote.fetchData('/staff/orders/' + encodeURIComponent(id))
   if (!active()) return
@@ -50,9 +50,15 @@ async function route(id, action, active = () => true) {
     throw new Error('配送信息已更新，请刷新订单')
   }
   if (action === 'copy') return copy(a)
-  const pin = point(a.location)
+  const customer = point(a.location)
+  if (action === 'pin') {
+    if (customer) throw new Error('顾客已标点，请刷新订单')
+    return pick({ point: point(order.deliveryLocation), label: a.area, center: remote.mapCenter(),
+      job: { id: order.id, version: order.updatedAt } })
+  }
+  const pin = customer || point(order.deliveryLocation)
   if (!pin || !wx.openLocation) return fallback(a)
-  // Only the customer-selected coordinates go to the system map.
+  // Never navigate to the approximate district center.
   wx.openLocation({ ...pin, name: '送水目的地', scale: 18,
     fail(err) { if (!/cancel/i.test(err.errMsg || '')) fallback(a) }
   })

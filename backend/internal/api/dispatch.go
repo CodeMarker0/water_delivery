@@ -50,3 +50,17 @@ func (a *API) destinations(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"stops": stops, "owner": actor.Role == shop.RoleOwner, "more": more, "limit": shop.MapPageSize})
 }
+func (a *API) setDestination(c *gin.Context) {
+	var in struct {
+		Version  int64         `json:"version"`
+		Location shop.MapPoint `json:"location"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if err := a.shop.SetDestination(c.Request.Context(), scope(c), c.Param("id"), in.Version, in.Location); err != nil {
+		fail(c, err)
+		return
+	}
+	c.Status(204)
+}

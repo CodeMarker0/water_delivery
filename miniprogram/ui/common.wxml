@@ -1,4 +1,5 @@
 <template name="header">
+  <staff-banner top="{{nav.total}}" />
   <view class="ios-bar {{white ? 'white' : ''}}" style="padding-top:{{nav.status}}px">
     <view class="row bar-content" style="height:{{nav.bar}}px">
       <button wx:if="{{!root}}" class="bar-back center" bindtap="back" aria-label="返回" hover-class="pressed" hover-stay-time="70">
@@ -43,6 +44,7 @@
 </template>
 
 <template name="section-header">
+  <staff-banner top="{{nav.total}}" />
   <view class="ios-bar" style="padding-top:{{nav.status}}px">
     <view class="row section-title" style="height:{{nav.bar}}px">{{title}}</view>
   </view>

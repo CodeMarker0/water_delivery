@@ -3,6 +3,7 @@ const productionOrigin = 'https://water.byterunning.cn'
 const localOrigin = 'http://127.0.0.1:8090'
 const localFlag = 'qingyu.use-local-api.v1'
 const sessions = {}
+const employeeHosts = {}
 let selected
 
 function canSwitch() {
@@ -63,6 +64,7 @@ async function authenticate(host) {
   const response = await send(host, '/session', 'POST', credentials, {})
   if (!response || !response.token) throw new Error('登录服务暂不可用')
   if (local && response.deviceKey) wx.setStorageSync(deviceKey, response.deviceKey)
+  employeeHosts[host] = response.staff === true
   return response.token
 }
 
@@ -94,7 +96,8 @@ async function request(path, options = {}) {
     try {
       const token = await session
       const sensitive = method !== 'GET' && /^\/staff\/(?:members\/[A-Z2-7]{12}|orders\/[^/]+\/(?:cancel|collect|approve)|coupons|offers|dispatch-settings|web\/decide)$/.test(path)
-      if (sensitive && host === productionOrigin) headers['X-WeChat-Confirm'] = (await wechatCode()).code
+      const subscribing = method === 'POST' && path === '/staff/subscribe' && data && data.enabled === true
+      if ((sensitive || subscribing) && host === productionOrigin) headers['X-WeChat-Confirm'] = (await wechatCode()).code
       return await send(host, path, method, data, { ...headers, Authorization: 'Bearer ' + token }, binary)
     } catch (error) {
       // Session acquisition clears its own rejected promise. A transient
@@ -116,4 +119,5 @@ async function switchMode(next) {
 
 const switchLocal = enable => switchMode(enable ? 'local' : 'demo')
 const signedIn = () => !!sessions[origin()]
-module.exports = { origin, request, canSwitch, switchMode, mode, switchLocal, signedIn, signIn }
+const staff = () => signedIn() && !!employeeHosts[origin()]
+module.exports = { origin, staff, request, canSwitch, switchMode, mode, switchLocal, signedIn, signIn }

@@ -73,7 +73,7 @@ func TestNoticeDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = svc.Subscribe(ctx, actor, true); err != nil {
+	if err = svc.Subscribe(ctx, actor, true, recipient); err != nil {
 		t.Fatal(err)
 	}
 	if w := s.request("GET", "/me", owner, "", nil); strings.Contains(w.Body.String(), recipient) {
@@ -120,7 +120,7 @@ func TestNoticeDelivery(t *testing.T) {
 	if s.member(t, owner).Member.Subscriptions != 0 {
 		t.Fatal("permission not consumed")
 	}
-	if err = svc.Subscribe(ctx, actor, true); err != nil {
+	if err = svc.Subscribe(ctx, actor, true, recipient); err != nil {
 		t.Fatal(err)
 	}
 	// A completed claim makes a queued pool notice obsolete. It should
@@ -220,5 +220,132 @@ func TestSignedPaymentCallback(t *testing.T) {
 	account, err := service.Member(ctx, userID)
 	if err != nil || account.Principal != 5000 || account.Gift != 800 {
 		t.Fatal("callback credit mismatch")
+	}
+}
+
+// Use the production template's field types without a real template ID, user,
+// external request, or registered WeChat delivery.
+func TestStaffSubscriptionAudienceAndTemplate(t *testing.T) {
+	s := setup(t)
+	ctx := context.Background()
+	svc := shop.New(s.db)
+	now := time.Date(2026, 12, 13, 1, 45, 0, 0, time.UTC)
+	svc.Now = func() time.Time { return now }
+	s.cfg.AuthMode = "wechat"
+	s.cfg.AppSecret = secret()
+	s.cfg.TemplateID = "synthetic-template"
+	s.cfg.TemplateFields = "number1=ticket,date3=placed,phrase12=status,thing26=title"
+	s.cfg.MessageStage = "trial"
+	a := &API{cfg: s.cfg, cache: s.cache, shop: svc, client: wechatClient()}
+	t.Cleanup(func() { s.cache.Del(ctx, "water:wx:token:"+digest(s.cfg.AppID)) })
+	var expectedTicket string
+	var sent []string
+	a.client.Transport = stubTransport(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.Path {
+		case "/sns/jscode2session":
+			body = `{"openid":"` + r.URL.Query().Get("js_code") + `"}`
+		case "/cgi-bin/stable_token":
+			body = `{"access_token":"mock","expires_in":7200}`
+		case "/cgi-bin/message/subscribe/send":
+			var msg struct {
+				To    string                       `json:"touser"`
+				Stage string                       `json:"miniprogram_state"`
+				Page  string                       `json:"page"`
+				Data  map[string]map[string]string `json:"data"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+				t.Fatal(err)
+			}
+			data := msg.Data
+			if len(data) != 4 || msg.Stage != "trial" || msg.Page != "pages/work/index" || data["number1"]["value"] != expectedTicket || data["date3"]["value"] != "2026-12-13 09:45" || data["thing26"]["value"] == "" || data["phrase12"]["value"] == "" {
+				t.Fatal("incorrect notification fields, destination or original placement time")
+			}
+			sent = append(sent, msg.To)
+			body = `{"errcode":0}`
+		default:
+			t.Fatalf("unexpected external endpoint %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	s.router = a.routes()
+	register := func(id, role string) (string, string) {
+		login := func() loginResult {
+			var u loginResult
+			s.check(t, 200, "POST", "/session", "", "", gin.H{"code": id}, &u)
+			t.Cleanup(func() { s.cache.Del(ctx, a.sessionKey(u.Token)) })
+			return u
+		}
+		u := login()
+		s.cleanupLogin(t, u, digest("wx:"+s.cfg.AppID+":"+id))
+		code := s.member(t, u.Token).Member.Code
+		if role != "customer" {
+			if err := svc.Authorize(ctx, shop.Scope{Merchant: true}, shop.Employee{Code: code, Name: "演示", Role: role}); err != nil {
+				t.Fatal(err)
+			}
+			u = login()
+		}
+		var m shop.Member
+		if err := s.db.Where("code = ?", code).Take(&m).Error; err != nil || m.Recipient != "" {
+			t.Fatal("retained recipient before subscription")
+		}
+		var info struct{ TemplateID string }
+		s.check(t, 200, "GET", "/me", u.Token, "", nil, &info)
+		if (info.TemplateID == s.cfg.TemplateID) != (role != "customer") {
+			t.Fatal("template exposure")
+		}
+		return u.Token, code
+	}
+	boss, _ := register("owner", "owner")
+	worker, workerCode := register("worker", "courier")
+	buyer, _ := register("buyer", "customer")
+	sub := func(user, identity string, status int) {
+		t.Helper()
+		expectSecurity(t, securityCall(s.router, "POST", "/staff/subscribe", user, identity, "", gin.H{"templateId": s.cfg.TemplateID, "enabled": true}), status, nil)
+	}
+	sub(buyer, "buyer", 403)
+	sub(worker, "owner", 403)
+	sub(boss, "owner", 204)
+	sub(worker, "worker", 204)
+	var order shop.Order
+	s.check(t, 201, "POST", "/orders", buyer, secret(), gin.H{"addressId": s.address(t, buyer), "items": gin.H{"island": 1}, "returns": 1, "slotId": "soon", "expectedTotal": 1800}, &order)
+	base := "/staff/orders/" + order.ID
+	var view shop.Order
+	s.check(t, 200, "GET", base, worker, "", nil, &view)
+	expectedTicket = view.Ticket
+	if _, err := strconv.ParseUint(expectedTicket, 10, 64); err != nil || len(expectedTicket) > 32 {
+		t.Fatal("work ticket must be numeric")
+	}
+	deliver := func(kind string) {
+		t.Helper()
+		n, send, err := svc.NextNotice(ctx)
+		if err != nil || !send || n.Kind != kind {
+			t.Fatalf("missing %s event, %v", kind, err)
+		}
+		if status := a.push(ctx, n); status != "sent" {
+			t.Fatal("test transport failed")
+		}
+		if err = svc.FinishNotice(ctx, n.Notice, "sent"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver("auto")
+	deliver("auto")
+	if len(sent) != 2 || sent[0] == sent[1] || strings.Contains(strings.Join(sent, ","), "buyer") {
+		t.Fatal("both employees must be notified, never a customer")
+	}
+	if s.member(t, worker).Member.Subscriptions != 0 || s.member(t, boss).Member.Subscriptions != 0 {
+		t.Fatal("one-time grant not consumed")
+	}
+	sub(boss, "owner", 204)
+	sub(worker, "worker", 204)
+	now = now.Add(time.Minute * 6)
+	s.check(t, 200, "POST", base+"/assign", boss, "", gin.H{"code": workerCode}, nil)
+	deliver("assign")
+	if len(sent) != 3 || sent[2] != "worker" || s.member(t, boss).Member.Subscriptions != 1 {
+		t.Fatal("assignment must only reach the designated courier")
+	}
+	if _, send, err := svc.NextNotice(ctx); err != nil || send {
+		t.Fatal("extra notifications")
 	}
 }

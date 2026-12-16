@@ -1,0 +1,9 @@
+.banner { position:fixed; left:24rpx; right:24rpx; z-index:180; display:flex; align-items:center; gap:21rpx; padding:22rpx 16rpx 22rpx 24rpx; border-radius:34rpx; background:#fff; box-shadow:0 7rpx 42rpx rgba(24,38,65,.17); color:#161920; }
+.symbol { display:flex; align-items:center; justify-content:center; width:75rpx; height:75rpx; border-radius:22rpx; background:#edf5ff; }
+.symbol image { width:50rpx; height:50rpx; }
+.text { flex:1; }
+.title { font-size:30rpx; font-weight:600; }
+.caption { color:#656c77; font-size:24rpx; margin-top:3rpx; }
+button { margin:0; padding:20rpx; background:none; display:flex; justify-content:center; align-items:center; }
+button::after { border:0; }
+button image { width:34rpx; height:34rpx; }

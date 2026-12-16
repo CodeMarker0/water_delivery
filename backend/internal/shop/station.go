@@ -145,7 +145,7 @@ func entry(tx *gorm.DB, a Scope, e Entry) error {
 		e.Operator = "系统"
 	}
 	switch e.Kind {
-	case "role", "suspend", "resume", "revoke", "approve", "collect", "offer", "coupon", "member", "inventory", "stock", "cancel", "dispatch_settings":
+	case "role", "suspend", "resume", "revoke", "approve", "collect", "offer", "coupon", "member", "inventory", "stock", "cancel", "dispatch_settings", "destination":
 		if a.Merchant || e.Kind == "role" {
 			target := e.Reference
 			if target == "" || e.Kind == "coupon" {

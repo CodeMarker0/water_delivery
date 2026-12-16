@@ -75,7 +75,7 @@ func (a *API) me(c *gin.Context) {
 		return
 	}
 	template := ""
-	if b.Member.Role != shop.RoleCustomer && b.Member.Recipient != "" {
+	if b.Member.Role == shop.RoleOwner || b.Member.Role == shop.RoleCourier {
 		template = a.cfg.TemplateID
 	}
 	member, offer := walletOverview(c, b)
@@ -129,7 +129,21 @@ func (a *API) subscribe(c *gin.Context) {
 		fail(c, shop.Invalid)
 		return
 	}
-	if err := a.shop.Subscribe(c.Request.Context(), scope(c), *in.Enabled); err != nil {
+	// Retain an encrypted delivery identifier only after a real staff opt-in.
+	var recipient string
+	if *in.Enabled {
+		id, ok := a.confirmedIdentity(c)
+		if !ok {
+			return
+		}
+		encoded, err := a.sealID(id)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		recipient = encoded
+	}
+	if err := a.shop.Subscribe(c.Request.Context(), scope(c), *in.Enabled, recipient); err != nil {
 		fail(c, err)
 		return
 	}

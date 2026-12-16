@@ -68,6 +68,14 @@ func TestProviderConfiguration(t *testing.T) {
 	if c, err := FromEnv(); err != nil || c.MessageStage != "trial" || c.PayEnabled {
 		t.Fatal("unexpected provider defaults", err)
 	}
+	t.Setenv("WECHAT_TEMPLATE_FIELDS", "number1=ticket,date3=placed,phrase12=status,thing26=title")
+	if _, err := FromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WECHAT_TEMPLATE_FIELDS", "number1=order")
+	if _, err := FromEnv(); err == nil {
+		t.Fatal("alphanumeric order cannot be a numeric field")
+	}
 	t.Setenv("WECHAT_TEMPLATE_FIELDS", "thing1=title,thing1=order")
 	if _, err := FromEnv(); err == nil {
 		t.Fatal("duplicate template keys")

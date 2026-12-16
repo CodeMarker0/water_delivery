@@ -76,23 +76,25 @@ type Amounts struct {
 
 // An order contains snapshots. Address and product changes never rewrite old receipts.
 type Order struct {
-	ID           string  `json:"id" gorm:"size:32;primaryKey"`
-	CustomerID   uint64  `json:"-" gorm:"uniqueIndex:uq_attempt;index:idx_history;not null"`
-	RequestKey   string  `json:"-" gorm:"size:64;uniqueIndex:uq_attempt;not null"`
-	RequestHash  string  `json:"-" gorm:"size:64;not null"`
-	ReviewReason string  `json:"reviewReason,omitempty" gorm:"-"`
-	State        string  `json:"state" gorm:"size:16;index;not null"`
-	Address      Contact `json:"address" gorm:"embedded;embeddedPrefix:delivery_"`
-	SlotID       string  `json:"slotId" gorm:"size:20;not null"`
-	StartsAt     int64   `json:"startsAt" gorm:"not null"`
-	EndsAt       int64   `json:"endsAt" gorm:"not null"`
-	Note         string  `json:"note" gorm:"size:160;not null"`
-	Amounts      `gorm:"embedded"`
-	Extra        *OrderInfo  `json:"extra,omitempty" gorm:"-"`
-	Lines        []OrderLine `json:"lines" gorm:"foreignKey:OrderID"`
-	CreatedAt    int64       `json:"createdAt" gorm:"autoCreateTime:milli;index:idx_history"`
-	UpdatedAt    int64       `json:"updatedAt" gorm:"autoUpdateTime:milli"`
-	FinishedAt   int64       `json:"finishedAt"`
+	ID               string    `json:"id" gorm:"size:32;primaryKey"`
+	CustomerID       uint64    `json:"-" gorm:"uniqueIndex:uq_attempt;index:idx_history;not null"`
+	RequestKey       string    `json:"-" gorm:"size:64;uniqueIndex:uq_attempt;not null"`
+	RequestHash      string    `json:"-" gorm:"size:64;not null"`
+	Ticket           string    `json:"ticket,omitempty" gorm:"-"`
+	DeliveryLocation *MapPoint `json:"deliveryLocation,omitempty" gorm:"-"`
+	ReviewReason     string    `json:"reviewReason,omitempty" gorm:"-"`
+	State            string    `json:"state" gorm:"size:16;index;not null"`
+	Address          Contact   `json:"address" gorm:"embedded;embeddedPrefix:delivery_"`
+	SlotID           string    `json:"slotId" gorm:"size:20;not null"`
+	StartsAt         int64     `json:"startsAt" gorm:"not null"`
+	EndsAt           int64     `json:"endsAt" gorm:"not null"`
+	Note             string    `json:"note" gorm:"size:160;not null"`
+	Amounts          `gorm:"embedded"`
+	Extra            *OrderInfo  `json:"extra,omitempty" gorm:"-"`
+	Lines            []OrderLine `json:"lines" gorm:"foreignKey:OrderID"`
+	CreatedAt        int64       `json:"createdAt" gorm:"autoCreateTime:milli;index:idx_history"`
+	UpdatedAt        int64       `json:"updatedAt" gorm:"autoUpdateTime:milli"`
+	FinishedAt       int64       `json:"finishedAt"`
 }
 
 type OrderLine struct {
