@@ -32,11 +32,12 @@ type Customer struct {
 }
 
 type Contact struct {
-	Name  string `json:"name" gorm:"size:30;not null"`
-	Phone string `json:"phone" gorm:"size:16;not null"`
-	Area  string `json:"area" gorm:"size:80;not null"`
-	Room  string `json:"room" gorm:"size:120;not null"`
-	Tag   string `json:"tag" gorm:"size:16;not null"`
+	Location *MapPoint `json:"location,omitempty" gorm:"-"`
+	Name     string    `json:"name" gorm:"size:30;not null"`
+	Phone    string    `json:"phone" gorm:"size:16;not null"`
+	Area     string    `json:"area" gorm:"size:80;not null"`
+	Room     string    `json:"room" gorm:"size:120;not null"`
+	Tag      string    `json:"tag" gorm:"size:16;not null"`
 }
 
 type Address struct {

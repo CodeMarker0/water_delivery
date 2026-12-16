@@ -6,6 +6,7 @@ const tabs = { overview: '营业概览', orders: '配送订单', goods: '商品�
 const states = { review: '待核实', pending: '待接单', scheduled: '已预约', accepted: '已接单', delivering: '配送中', done: '已送达', cancelled: '已取消' }
 const roles = { owner: '老板', courier: '送水工', customer: '顾客' }
 const kinds = {
+  auto_accept:'自动接单', claim:'认领配送', dispatch_settings:'接单设置',
   suspend:'紧急停用', resume:'恢复权限', revoke:'退出所有设备', approve:'核实通过',
   inventory: '库存开关', stock: '调整库存', member: '会员管理',
   place: '下单', accept: '接单', assign: '指派配送', dispatch: '开始配送', complete: '送达', receive: '确认收货', cancel: '取消',
@@ -13,6 +14,7 @@ const kinds = {
   coupon: '发券', redeem: '核销优惠券', restore: '退回优惠券', offer: '调整活动',
   role: '调整权限', product_create: '新增商品', product_edit: '编辑商品', list: '上架', delist: '下架'
 }
+let dispatchSettings = null
 let token = '', view = 'overview', state = 'active', period = 'today', offset = 0
 let generation = 0, busy = false, editing, lastPending, notifications = false, timer, filter = {}, couponAttempt
 let people = [], products = [], orders = [], csv = []
@@ -41,6 +43,8 @@ function errorMessage(err) { return err instanceof TypeError ? '连接失败，�
 function logout() {
   cancelApproval()
   signedCode=''
+  dispatchSettings=null
+  $('#auto-accept').disabled=true
   $('#signed-name').textContent = '水站管理员'
   $('#signed-type').textContent = ''
   $('#audit').replaceChildren()
@@ -100,13 +104,31 @@ function since() {
   const from = period === 'week' ? iso(Date.now() - 6 * 86400000).slice(0, 10) : period === 'month' ? to.slice(0, 8) + '01' : to
   return '?from=' + from + '&to=' + to
 }
+function renderDispatch(settings) {
+  dispatchSettings = settings
+  $('#auto-accept').disabled = !settings
+  $('#auto-accept').setAttribute('aria-checked',String(!!settings?.autoAccept))
+  $('#dispatch-info').textContent = settings?.autoAccept
+    ? '普通订单自动接单，预约单保留时段。送水工可认领，老板也可指派。'
+    : '新订单等待人工接单。切换后不改变已有订单。'
+}
+$('#auto-accept').onclick = e => {
+  if (!dispatchSettings || busy || !token) return
+  const next = !dispatchSettings.autoAccept
+  if (!confirm((next ? '开启自动接单？' : '改为手动接单？') + '需核实的订单仍由老板确认，当前订单不受影响。')) return
+  const change={autoAccept:next,version:dispatchSettings.version}
+  run(async()=>{
+    const saved=await request('/dispatch-settings','PUT',change)
+    renderDispatch(saved)
+  },e.currentTarget)
+}
 function renderSummary(r) {
   $('#reviews').hidden = !r.reviewing
   $('#reviews').textContent = '有 ' + (r.reviewing || 0) + ' 笔订单待核实　查看订单 ›'
   const cells = [['订单结清额', currency(r.sales), r.salesCount + ' 笔 · 含押金 ' + currency(r.deposits)], ['新增订单', r.orders, '包含已取消订单'],
     ['货到收款', currency(r.collected), '按实际收款时间'], ['微信充值', currency(r.topups), '另赠 ' + currency(r.gifts)]]
   $('#metrics').innerHTML = cells.map(([label, number, note]) => `<div class="panel metric"><span>${label}</span><strong>${number}</strong><small>${note}</small></div>`).join('')
-  $('#snapshot').innerHTML = [['待接单', r.pending + ' 笔'], ['待收款', currency(r.outstanding)], ['会员总余额',currency(r.balance)],
+  $('#snapshot').innerHTML = [['待配送', r.waiting + ' 笔'], ['待收款', currency(r.outstanding)], ['会员总余额',currency(r.balance)],
     ['本期抵扣',currency(r.spent)], ['本期退回',currency(r.refund)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')
 }
 function renderReport(r) {
@@ -346,7 +368,7 @@ function renderOffers(data) {
 }
 
 function updatePending(rows) {
-  const ids = rows.map(o=>o.id)
+  const ids = rows.map(o=>(o.kind||'new')+'-'+o.id)
   const fresh = lastPending && ids.some(id=>!lastPending.includes(id))
   lastPending=ids
   const count=ids.length===100?'99+':String(ids.length)
@@ -354,9 +376,9 @@ function updatePending(rows) {
   $('#badge').textContent=count
   document.title=(ids.length?'('+count+') ':'')+'清屿送水 · 水站管理'
   if (fresh) {
-    flash('有新的送水订单')
+    flash('有新的订单待处理')
     if (notifications && 'Notification' in window && Notification.permission==='granted') {
-      const notification=new Notification('清屿送水 · 新订单',{body:'有新的送水订单等待接单',tag:'water-orders'})
+      const notification=new Notification('清屿送水 · 新订单',{body:'有新的订单或配送任务，请查看工作台',tag:'water-orders'})
       notification.onclick=()=>{window.focus();navigate('orders')}
     }
   }
@@ -366,9 +388,9 @@ async function refresh(silent=false) {
   const seq=++generation
   $('#refresh').disabled=true
   try {
-    const pending=request('/orders?state=pending&limit=100')
+    const pending=view==='overview' ? request('/orders?state=waiting&limit=4&signals=1') : request('/signals')
     const load = {
-      overview:()=>request('/report'+since()),
+      overview:()=>Promise.all([request('/report'+since()),request('/dispatch-settings')]),
       orders:()=>request('/orders?state='+state+'&limit=21&offset='+offset),
       goods:()=>request('/products'),
       team:()=>Promise.all([request('/team'), readFiltered('/members',memberQuery,'q')]),
@@ -378,9 +400,12 @@ async function refresh(silent=false) {
     }
     const [batch,result]=await Promise.all([pending, silent && !['overview','orders'].includes(view) ? null : load[view]()])
     if(seq!==generation||!token)return
-    updatePending(batch.orders)
+    updatePending(batch.signals || [])
     if (result) {
-      if (view==='overview') {renderSummary(result.summary);renderReport(result);renderOrders(batch,true)}
+      if (view==='overview') {
+        const [report,settings]=result
+        renderDispatch(settings);renderSummary(report.summary);renderReport(report);renderOrders(batch,true)
+      }
       if (view==='orders') renderOrders(result,false)
       if (view==='team') {renderMembers(result[0]);renderDirectory(result[1])}
       if (view==='goods') renderProducts(result)
@@ -516,7 +541,7 @@ async function handleOrder(button) {
     return
   }
   const confirmations={
-    approve:'确认已联系顾客核实订单？通过后将进入待接单列表。',
+    approve:'确认已联系顾客核实订单？通过后将按当前水站设置接单。',
     cancel:'确定取消此订单？已抵扣余额会退回，优惠券恢复原有效期。',
     dispatch:'确认由'+(o.extra.courierName || '老板（网页后台）')+'开始配送？',
     complete:'确认已送达？'+(o.extra.cashDue?'到付订单还需单独确认收款。':''),
@@ -543,7 +568,11 @@ $('#reviews').onclick=()=>{
   navigate('orders')
 }
 $('#refresh').onclick=()=>refresh()
-$('#all-orders').onclick=()=>navigate('orders')
+$('#all-orders').onclick=()=>{
+  state='active'
+  $$('#state button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.value===state)))
+  navigate('orders')
+}
 $('#add-member').onclick=()=>memberForm()
 $('#add-product').onclick=()=>productForm()
 $('#csv').onclick=exportPage

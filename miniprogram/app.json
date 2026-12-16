@@ -16,7 +16,10 @@
     "pages/member/index",
     "pages/report/index",
     "pages/ledger/index",
-    "pages/security/index"
+    "pages/security/index",
+    "pages/pin/index",
+    "pages/dispatch/index",
+    "pages/route/index"
   ],
   "window": {
     "navigationStyle": "custom",

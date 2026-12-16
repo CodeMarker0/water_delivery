@@ -48,6 +48,7 @@ func (s *testAPI) grant(t *testing.T, token *string, role, name string) string {
 
 func TestStaffRolesAndDispatch(t *testing.T) {
 	s := setup(t)
+	s.manualDispatch(t)
 	owner, alice, bob, buyer := s.login(t).Token, s.login(t).Token, s.login(t).Token, s.login(t).Token
 	s.check(t, 403, "GET", "/staff/orders", buyer, "", nil, nil)
 	s.check(t, 403, "PUT", "/staff/team", buyer, "", gin.H{"role": "owner"}, nil)
@@ -149,6 +150,7 @@ func TestProductManagement(t *testing.T) {
 
 func TestRewardsAndWallet(t *testing.T) {
 	s := setup(t)
+	s.manualDispatch(t)
 	offer := shop.Offer{Recharge: 5000, Bonus: 1000, Welcome: 500, Referral: 400, Minimum: 1500, Days: 14}
 	ref := s.login(t).Token
 	var prior shop.Offer

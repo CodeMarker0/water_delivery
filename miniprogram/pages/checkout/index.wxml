@@ -78,7 +78,7 @@
   <view wx:elif="{{bill.needsQuote}}" class="demo-hint">正在确认本单余额抵扣金额…</view>
   <view wx:elif="{{bill.depositLimited}}" class="demo-hint">部分余额仅可用于商品，剩余桶押金送达时支付。</view>
   <view wx:elif="{{bill.walletCents}}" class="demo-hint">提交时扣除余额 ¥{{bill.walletPaid}}，取消订单后原路退回</view>
-  <view wx:else class="demo-hint">{{bill.cashDue === '0' ? '提交后由水站安排配送' : '提交后由水站接单，商品送达时付款'}}</view>
+  <view wx:else class="demo-hint">{{bill.cashDue === '0' ? '提交后由水站安排配送' : '提交后由水站安排配送，送达时付款'}}</view>
   <view class="footer-space"></view>
   <view class="footer split">
     <view class="row footer-total">

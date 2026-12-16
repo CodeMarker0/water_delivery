@@ -283,6 +283,7 @@ func TestCompetingCustomersStock(t *testing.T) {
 
 func TestManagementReport(t *testing.T) {
 	s := setup(t)
+	s.manualDispatch(t)
 	owner, courier, buyer := s.login(t).Token, s.login(t).Token, s.login(t).Token
 	s.grant(t, &owner, "owner", "店主")
 	code := s.grant(t, &courier, "courier", "阿林")

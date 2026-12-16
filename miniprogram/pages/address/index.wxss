@@ -12,3 +12,4 @@
 .edit { width: 88rpx; height: 88rpx; margin-right: -18rpx; }
 .edit image { width: 40rpx; height: 40rpx; }
 .add-icon { width: 38rpx; height: 38rpx; margin-right: 10rpx; }
+.pin-mark { color:var(--blue); font-size:23rpx; margin-left:17rpx; white-space:nowrap; }

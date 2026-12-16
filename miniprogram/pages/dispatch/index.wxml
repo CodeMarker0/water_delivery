@@ -1,0 +1,29 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'接单与配送'}}" />
+<view class="page-body manage">
+  <view wx:if="{{!ready}}" class="empty"><view>{{error || '正在读取水站设置…'}}</view>
+    <button wx:if="{{error}}" bindtap="reload" class="secondary">重试</button>
+  </view>
+  <block wx:else>
+    <view class="group">
+      <view class="cell split"><text>自动接单</text><switch checked="{{autoAccept}}" color="#087af6" disabled="{{busy}}" bindchange="toggle" /></view>
+    </view>
+    <view class="caption hint">{{autoAccept ? '即时单自动接单，预约单自动保留时段。由送水工认领或老板指派。' : '新订单将等待老板或送水工接单。'}}需核实的订单仍由老板确认。</view>
+    <view class="manage-title">顾客选址</view>
+    <view class="group">
+      <view class="cell split" bindtap="select" hover-class="pressed">
+        <text>默认地图中心</text>
+        <view class="row"><text class="label blue">{{center ? '已设置 · 更改' : '全国地图 · 设置'}}</text><template is="chevron" /></view>
+      </view>
+      <button wx:if="{{center}}" bindtap="view" class="cell split">查看地图中心<image src="/assets/icons/location-blue.png" /></button>
+      <button wx:if="{{center}}" class="cell blue" disabled="{{busy}}" bindtap="clear">恢复全国地图</button>
+    </view>
+    <view class="caption hint">选择常用配送区域内的公共地标，顾客打开地图时可更快找到收货位置。此设置不会限制配送范围。</view>
+    <view class="manage-title">新单提醒</view>
+    <view class="group">
+      <view class="cell split">工作台提醒<text class="muted label">打开时自动刷新</text></view>
+      <view class="cell split">微信订阅消息<text class="muted label">{{notificationsEnabled ? '请在工作台订阅' : '未配置'}}</text></view>
+    </view>
+    <view class="caption hint">{{notificationsEnabled ? '订阅后，新单提醒发送给有订阅次数的员工，派单只通知对应配送人。' : '当前离开工作台后不会收到微信推送。可在电脑网页后台开启浏览器提醒。'}}</view>
+  </block>
+</view>

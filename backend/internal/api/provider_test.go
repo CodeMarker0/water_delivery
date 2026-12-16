@@ -82,7 +82,7 @@ func TestNoticeDelivery(t *testing.T) {
 	var order shop.Order
 	s.check(t, 201, "POST", "/orders", buyer, secret(), gin.H{"addressId": s.address(t, buyer), "items": gin.H{"island": 1}, "returns": 1, "expectedTotal": 1800, "slotId": "soon"}, &order)
 	n, send, err := svc.NextNotice(ctx)
-	if err != nil || !send || n.OrderID != order.ID || n.Member != code {
+	if err != nil || !send || n.OrderID != order.ID || n.Member != code || n.Kind != "auto" {
 		t.Fatalf("notice claim %v %v", send, err)
 	}
 	var posts int
@@ -101,7 +101,7 @@ func TestNoticeDelivery(t *testing.T) {
 			if e := json.NewDecoder(r.Body).Decode(&data); e != nil {
 				t.Fatal(e)
 			}
-			if data.To != "test-only-recipient" || data.Page != "pages/work/index" || data.Fields["character_string2"]["value"] != order.ID {
+			if data.To != "test-only-recipient" || data.Page != "pages/work/index" || data.Fields["character_string2"]["value"] != order.ID || data.Fields["thing1"]["value"] != "新单已接，等待配送" {
 				t.Fatal("incorrect order notification")
 			}
 			body = `{"errcode":0}`
@@ -119,6 +119,21 @@ func TestNoticeDelivery(t *testing.T) {
 	}
 	if s.member(t, owner).Member.Subscriptions != 0 {
 		t.Fatal("permission not consumed")
+	}
+	if err = svc.Subscribe(ctx, actor, true); err != nil {
+		t.Fatal(err)
+	}
+	// A completed claim makes a queued pool notice obsolete. It should
+	// not consume the one-off authorization or reach the transport.
+	var claimed shop.Order
+	s.check(t, 201, "POST", "/orders", buyer, secret(), gin.H{"addressId": s.address(t, buyer), "items": gin.H{"island": 1}, "returns": 1, "expectedTotal": 1800, "slotId": "soon"}, &claimed)
+	s.check(t, 200, "POST", "/staff/orders/"+claimed.ID+"/claim", owner, "", nil, nil)
+	if _, send, err = svc.NextNotice(ctx); err != nil || send || s.member(t, owner).Member.Subscriptions != 1 {
+		t.Fatal("assigned delivery triggered an obsolete notification")
+	}
+	var stale shop.Notice
+	if err = s.db.Where("order_id = ?", claimed.ID).First(&stale).Error; err != nil || stale.State != "skipped" {
+		t.Fatal("queued alert was not skipped")
 	}
 }
 

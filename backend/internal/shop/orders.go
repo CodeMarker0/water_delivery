@@ -88,8 +88,14 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 			SlotID: q.Slot.ID, StartsAt: q.Slot.StartsAt, EndsAt: q.Slot.EndsAt,
 			Amounts: q.Amounts, Lines: q.Lines, CreatedAt: now.UnixMilli(),
 		}
+		kind := "review"
 		if reason != "" {
 			order.State = "review"
+		} else {
+			kind, err = prepareDispatch(tx, &order, &x, now)
+			if err != nil {
+				return err
+			}
 		}
 		if err = tx.Create(&order).Error; err != nil {
 			return err
@@ -101,14 +107,22 @@ func (s *Service) Place(ctx context.Context, owner uint64, key string, in PlaceI
 		} else if err = reserveStock(tx, order, now.UnixMilli()); err != nil {
 			return err
 		}
+		pin, e := getPoint(tx, "a:"+address.ID)
+		if e != nil {
+			return e
+		}
+		if pin != nil {
+			if e = putPoint(tx, "o:"+order.ID, pin); e != nil {
+				return e
+			}
+			order.Address.Location = pin
+		}
 		if err = applyOrder(tx, order, &m, x, now.UnixMilli()); err != nil {
 			return err
 		}
 		order.Extra = &x
-		if reason != "" {
-			return queueNotices(tx, order.ID, "review", "", now.UnixMilli())
-		}
-		return queueNotices(tx, order.ID, "new", "", now.UnixMilli())
+		redact(&order, Scope{CustomerID: owner})
+		return publishDispatch(tx, order, m, kind, now.UnixMilli())
 	})
 	return order, replay, err
 }
@@ -127,7 +141,7 @@ func (scope Scope) orders(db *gorm.DB) *gorm.DB {
 		return db.Where("customer_id = ?", scope.CustomerID)
 	}
 	if scope.Role == RoleCourier {
-		return db.Where("(state = ? OR id IN (SELECT order_id FROM order_infos WHERE accepted_by = ? OR courier = ?))", "pending", scope.Code, scope.Code)
+		return db.Where("(state = ? OR id IN (SELECT order_id FROM order_infos WHERE accepted_by = ? OR courier = ?) OR (state IN ? AND id IN (SELECT order_id FROM order_infos WHERE accepted_by = ? AND courier = '')))", "pending", scope.Code, scope.Code, []string{"accepted", "scheduled"}, SystemReceiver)
 	}
 	return db
 }
@@ -142,6 +156,11 @@ func (s *Service) Find(ctx context.Context, scope Scope, id string) (Order, erro
 	return order, notFound(err)
 }
 
+// Both reports and the workbench count the same orders awaiting a courier.
+func waitingOrders(query *gorm.DB) *gorm.DB {
+	return query.Where("(state = ? OR (state IN ? AND id IN (SELECT order_id FROM order_infos WHERE courier = '')))", "pending", []string{"accepted", "scheduled"})
+}
+
 func (s *Service) List(ctx context.Context, scope Scope, state string, offset, limit int) ([]Order, error) {
 	var orders []Order
 	query := scope.orders(s.DB.WithContext(ctx))
@@ -149,6 +168,11 @@ func (s *Service) List(ctx context.Context, scope Scope, state string, offset, l
 	case "", "all":
 	case "active":
 		query = query.Where("state IN ?", activeStates())
+	case "waiting":
+		if !scope.Merchant {
+			return nil, Forbidden
+		}
+		query = waitingOrders(query)
 	case "unpaid":
 		if !scope.Merchant {
 			return nil, Forbidden

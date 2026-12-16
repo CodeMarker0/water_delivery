@@ -83,6 +83,8 @@ func (s *Service) NextNotice(ctx context.Context) (DeliveryNotice, bool, error) 
 		query := tx.Model(&Order{}).Where("id = ?", n.OrderID)
 		if n.Kind == "review" {
 			query = query.Where("state = ?", "review")
+		} else if n.Kind == "auto" {
+			query = query.Where("state IN ? AND id IN (SELECT order_id FROM order_infos WHERE accepted_by = ? AND courier = '')", []string{"accepted", "scheduled"}, SystemReceiver)
 		} else if n.Kind == "new" {
 			query = query.Where("state = ?", "pending")
 		} else {

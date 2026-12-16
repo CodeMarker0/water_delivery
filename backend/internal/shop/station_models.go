@@ -166,7 +166,7 @@ type Notice struct {
 // Only creates the new tables and indexes. Safe on an existing station without
 // enabling AutoMigrate, altering the five original tables or re-seeding products.
 func InstallStation(db *gorm.DB) error {
-	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}, &StationSettings{}, &ProductOptions{}, &StockMovement{}, &MemberPreference{}, &StoredImage{}, &MemberVisit{}, &OrderReview{}, &StaffAccess{}, &AuditEvent{}} {
+	for _, model := range []any{&Member{}, &Offer{}, &Coupon{}, &OrderInfo{}, &Entry{}, &Recharge{}, &Notice{}, &StationSettings{}, &ProductOptions{}, &StockMovement{}, &MemberPreference{}, &StoredImage{}, &MemberVisit{}, &OrderReview{}, &StaffAccess{}, &AuditEvent{}, &DispatchSettings{}, &DeliveryPoint{}} {
 		if !db.Migrator().HasTable(model) {
 			if err := db.Migrator().CreateTable(model); err != nil {
 				return err
@@ -174,6 +174,9 @@ func InstallStation(db *gorm.DB) error {
 		}
 	}
 	if err := db.Where("id = ?", 1).FirstOrCreate(&Offer{ID: 1, Days: 30}).Error; err != nil {
+		return err
+	}
+	if err := db.Where("id = ?", 1).FirstOrCreate(&DispatchSettings{ID: 1, AutoAccept: true}).Error; err != nil {
 		return err
 	}
 	return db.Where("id = ?", 1).FirstOrCreate(&StationSettings{ID: 1}).Error

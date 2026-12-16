@@ -1,0 +1,22 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title}}" />
+<view class="pin-page" style="top:{{nav.total}}px">
+  <view class="viewport">
+    <map id="destination" class="map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" show-location="{{false}}" enable-rotate="{{false}}" bindregionchange="moved" bindpoitap="focus" bindtap="focus">
+      <cover-image class="cursor" src="/assets/icons/location-blue.png" />
+      <cover-view class="zoom">
+        <cover-view class="zoom-btn" bindtap="zoom" data-delta="2">＋</cover-view>
+        <cover-view class="zoom-btn divide" bindtap="zoom" data-delta="-2">−</cover-view>
+      </cover-view>
+    </map>
+  </view>
+  <view class="pin-info">
+    <view class="split">
+      <view class="strong pin-label fill truncate">{{regionName || label || (station ? '配送区域' : '选择配送位置')}}</view>
+      <button class="blue label" bindtap="reset">回到起点</button>
+    </view>
+    <view class="hint">{{hint}}</view>
+    <view class="muted label">{{station ? '此位置将公开给顾客作为地图起点，请选择公共地标。' : '只保存你选择的配送点，不获取手机当前位置。'}}</view>
+    <button class="primary" disabled="{{busy || !enabled}}" bindtap="save" loading="{{busy}}">{{station ? '使用这个中心' : '确认配送点'}}</button>
+  </view>
+</view>

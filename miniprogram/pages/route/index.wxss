@@ -1,0 +1,23 @@
+.route-page { position:fixed; bottom:0; left:0; right:0; display:flex; flex-direction:column; background:white; padding-bottom:var(--safe); }
+.map { width:100%; min-height:0; flex:1; background:var(--paper); }
+.heading { padding:24rpx 32rpx 22rpx; border-bottom:1rpx solid var(--line); }
+.heading .strong { font-size:34rpx; }
+.heading button { padding:15rpx 12rpx; }
+.heading button:first-of-type { margin-left:auto; }
+.caption { font-size:24rpx; line-height:1.6; }
+.caption .truncate { max-width:35%; }
+.stop-list { flex:1; min-height:0; }
+.stop-list.with-map { height:36vh; flex:none; }
+.stop { align-items:flex-start; padding:22rpx 32rpx 12rpx; border-bottom:1rpx solid var(--line); }
+.stop.current { background:#f5f9ff; }
+.number { flex:none; min-width:50rpx; height:50rpx; padding:0 10rpx; border-radius:30rpx; background:#ebedf1; font-size:25rpx; margin:4rpx 22rpx 0 0; font-weight:600; }
+.current .number { background:var(--blue); color:white; }
+.address { font-size:32rpx; margin-top:5rpx; word-break:break-all; }
+.actions { margin-top:8rpx; gap:28rpx; }
+.actions button, .pagination { font-size:27rpx; }
+.actions button { min-height:70rpx; }
+.direction { color:var(--blue); font-weight:550; }
+.direction image { width:33rpx; height:33rpx; margin-right:8rpx; }
+.pagination { justify-content:space-around; border-top:1rpx solid var(--line); }
+.pagination button { padding:18rpx; }
+.pagination button[disabled] { opacity:.4; }

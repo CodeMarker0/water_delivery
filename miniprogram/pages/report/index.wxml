@@ -68,7 +68,8 @@
     </view>
     <view class="manage-title">当前水站</view>
     <view class="group">
-      <view class="cell split">待接单<text class="strong">{{pending}} 单</text></view>
+      <view class="cell split">待配送<text class="strong">{{waiting}} 单</text></view>
+      <view wx:if="{{pending}}" class="cell split">其中待接单<text class="strong">{{pending}} 单</text></view>
       <view class="cell split">待收款<text class="strong digit">¥{{outstanding}}</text></view>
       <view class="cell split">会员总余额<text class="strong digit">¥{{balance}}</text></view>
     </view>

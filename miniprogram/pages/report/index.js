@@ -26,7 +26,7 @@ function present(data) {
   ]
   return {
     sales: money(s.sales), count: s.salesCount, average: s.salesCount ? '¥' + money(Math.round(s.sales / s.salesCount)) : '—',
-    outstanding: money(s.outstanding), pending: s.pending, balance: money(s.balance),
+    outstanding: money(s.outstanding), waiting: s.waiting === undefined ? s.pending : s.waiting, pending: s.pending, balance: money(s.balance),
     products: data.products.map((p, i) => ({ ...p, rank: i + 1, gross: money(p.gross) })),
     couriers: data.couriers.map((c, i) => ({ ...c, rank: i + 1, label: c.name || '历史配送' })),
     hasProducts: data.products.length > 0, hasCouriers: data.couriers.length > 0, metrics, amounts, funds

@@ -1,8 +1,21 @@
 .edit-page { padding-top: 24rpx; }
 .field-label { width: 168rpx; }
 .cell input { font-size: 30rpx; height: 80rpx; }
+.place-input { width:0; font-size:30rpx; line-height:1.5; padding:22rpx 0; }
 .phone-fill { margin-left: 8rpx; flex: none; min-height: 66rpx; padding: 0 19rpx; color: #0868ca; background: #e9f3ff; border-radius: 40rpx; font-size: 25rpx; font-weight: 550; }
 .tag { min-width: 106rpx; height: 60rpx; background: #f3f4f7; color: #5f636c; font-size: 26rpx; margin-right: 18rpx; border-radius: 40rpx; }
 .tag.active { background: #e9f3ff; color: #006ae1; font-weight: 600; }
 .address-notice { padding: 0 16rpx 40rpx; font-size: 24rpx; }
 .danger { border-radius: 30rpx; font-weight: 400; height: 100rpx; }
+.quick { padding:15rpx 28rpx 25rpx; }
+.quick-top { font-size:30rpx; min-height:62rpx; margin-bottom:12rpx; }
+.quick-button { font-size:26rpx; font-weight:500; padding:14rpx 0 14rpx 14rpx; }
+.quick-button image { width:28rpx; height:28rpx; margin-right:9rpx; filter: brightness(0) saturate(100%) invert(38%) sepia(88%) saturate(3153%) hue-rotate(200deg); }
+.raw { width:100%; padding:21rpx; font-size:27rpx; line-height:1.55; background:#f5f6f8; border-radius:18rpx; min-height:83rpx; max-height:200rpx; }
+.paste-result { font-size:23rpx; color:var(--gray); margin:18rpx 0 0; line-height:1.5; }
+.paste-result button { margin-left:16rpx; font-size:25rpx; }
+.choose-pin { font-size:30rpx; justify-content:flex-start; min-height:92rpx; }
+.choose-pin image { width:38rpx; height:38rpx; margin-right:10rpx; }
+.choose-pin .muted { margin-left:auto; }
+.choose-pin .chevron { margin-left:12rpx; }
+.clear-pin { font-size:26rpx; padding:18rpx 0 18rpx 24rpx; margin-left:24rpx; border-left:1rpx solid var(--line); }

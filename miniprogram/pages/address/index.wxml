@@ -15,7 +15,7 @@
         <text class="tag" wx:if="{{item.tag}}">{{item.tag}}</text>
         <text class="tag default" wx:if="{{item.isDefault}}">默认</text>
       </view>
-      <view class="room">{{item.room}}</view>
+      <view class="room">{{item.room}}<text class="pin-mark" wx:if="{{item.location}}">已标点</text></view>
       <view class="person muted">{{item.name}}　{{item.masked}}</view>
     </view>
     <button class="center edit" catchtap="edit" data-id="{{item.id}}" hover-class="pressed" aria-label="编辑{{item.area}}">

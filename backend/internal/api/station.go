@@ -9,8 +9,9 @@ import (
 
 func (a *API) registerStation(g *gin.RouterGroup) {
 	g.GET("/orders", a.orders)
+	g.GET("/signals", a.signals)
 	g.GET("/orders/:id", a.detail)
-	for _, action := range []string{"accept", "dispatch", "complete", "collect", "cancel"} {
+	for _, action := range []string{"accept", "claim", "dispatch", "complete", "collect", "cancel"} {
 		g.POST("/orders/:id/"+action, a.change(action))
 	}
 	g.POST("/orders/:id/assign", a.assign)
@@ -26,6 +27,8 @@ func (a *API) registerStation(g *gin.RouterGroup) {
 	owner.POST("/web/inspect", a.inspectApproval)
 	owner.POST("/web/decide", a.decideApproval)
 	owner.GET("/security/events", a.securityEvents)
+	owner.GET("/dispatch-settings", a.dispatchSettings)
+	owner.PUT("/dispatch-settings", a.dispatchSettings)
 	owner.POST("/orders/:id/approve", a.change("approve"))
 	owner.PUT("/team", a.authorize)
 	owner.GET("/products", a.products)
@@ -218,7 +221,15 @@ func (a *API) summary(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, data)
+	settings, err := a.shop.Dispatch(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, struct {
+		shop.Summary
+		AutoAccept bool `json:"autoAccept"`
+	}{data, settings.AutoAccept})
 }
 
 func (a *API) entries(c *gin.Context) {

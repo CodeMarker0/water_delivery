@@ -116,7 +116,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/catalog` | 公开商品、计价规则、服务器时间、时段及 `orderingEnabled` 和 `phoneEnabled` 能力开关 |
+| GET | `/catalog` | 公开商品、计价规则、服务器时间、时段、`orderingEnabled`、`phoneEnabled`、`autoAccept` 和公开的 `mapCenter`（未设置时为 `null`） |
 | POST | `/session` | 开发首次发送 `{}`，以后发送 `{"deviceKey":"…"}`。微信模式发送 `{"code":"…"}`。成功后记录本次访问 |
 | POST | `/visits` | 已有会话回到前台，无需传参，使用服务端时间与当前会员编号，成功返回 204 |
 | POST | `/me/phone` | 发送 `{"code":"…"}`，仅接受用户点击同意后取得的一次性取号凭证，成功返回 `{"phone":"…"}`，不会写入地址 |
@@ -126,7 +126,7 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | GET | `/merchant/security/events` | 仅老板可读的分页安全记录 |
 | POST | `/merchant/members/search`、`/merchant/entries/search`、`/merchant/recharges/search` | 使用 JSON 的 `query` 字段传递搜索词 |
 | POST | `/orders/lookup` | 通过提交标识查找本人上次提交的订单编号 |
-| POST | `/merchant/orders/:id/approve` | 核实后进入待接单状态，库存不足时保持待核实 |
+| POST | `/merchant/orders/:id/approve` | 核实时重新检查库存，按当时开关自动接单或进入待接单状态 |
 | DELETE | `/session` | 注销当前会话，默认有效期 7 天 |
 | GET / POST | `/addresses` | 地址列表或新增地址。首条自动设为默认 |
 | PUT / DELETE | `/addresses/:id` | 仅允许修改或删除自己的地址 |
@@ -140,6 +140,10 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 | GET | `/orders`、`/orders/:id` | 本人订单列表、订单详情 |
 | POST | `/orders/:id/cancel`、`/orders/:id/receive` | 发货前取消、配送后确认收货 |
 | GET | `/merchant/orders`、`/merchant/orders/:id` | 水站查询全部顾客的订单 |
+| GET / PUT | `/merchant/dispatch-settings` | 老板查看和调整自动接单、默认地图中心。变更需确认 |
+| GET | `/merchant/signals` | 最近 100 条当前相关提醒，仅含订单 ID 和类型。订单列表传 `signals=1` 也可一并读取 |
+| GET | `/staff/destinations` | 按送达时间查地图任务，`offset` 分页，每页 50 单。送水工限本人负责的任务，老板查全站 |
+| POST | `/staff/orders/:id/claim` | 本人认领系统已接、尚未分配的订单，保留原预约时段 |
 | POST | `/merchant/orders/:id/accept` | 接单。预约单进入 `scheduled`，即时单进入 `accepted` |
 | POST | `/merchant/orders/:id/dispatch` | 开始配送，状态变为 `delivering` |
 | POST | `/merchant/orders/:id/complete`、`/merchant/orders/:id/cancel` | 确认送达、取消未完成订单 |
@@ -167,12 +171,16 @@ MySQL 使用支持事务和行锁的 InnoDB。驱动选择集中在 [database.go
 
 报价和下单省略 `returns` 时默认退回全部循环桶，明确填写 0 为不交空桶。使用优惠券传入 `couponId`，抵扣余额传入 `useWallet=true` 并在提交时给出 `expectedWallet`。金额均为分。`expectedTotal` 为扣除优惠券后的订单金额，`extra.cashDue` 为再扣余额后的到付金额。
 
-列表参数为 `state`、`offset` 和 `limit`。可选状态包括 `all`、`active`、`pending`、`accepted`、`scheduled`、`delivering`、`done`、`cancelled`。默认每页 50 条，最多 100 条。
+自动接单在新建水站和首次升级时默认开启。配置保存到 `dispatch_settings`。修改前读取最新 `version`，每次仅提交一个改动，例如 `{"version":0,"autoAccept":false}`、`{"version":1,"center":{"latitude":31.23,"longitude":121.47}}` 或 `{"version":2,"clearCenter":true}`。版本冲突返回 409。确认要求与会员管理相同。历史订单不随开关改变，待核实订单通过时读取当时设置。自动接单独立记录流水，`acceptedBy` 为保留值 `SYSTEM`，认领或指派后才写入配送人。
+
+水站订单列表可用 `state=waiting` 查待接单和已接未分配的订单，汇总接口的 `waiting` 也是这个口径。`pending` 只统计等待人工接单的订单。`state=unpaid` 为已送达待收款。列表参数为 `state`、`offset` 和 `limit`。可选状态包括 `all`、`active`、`review`、`pending`、`accepted`、`scheduled`、`delivering`、`done`、`cancelled`。默认每页 50 条，最多 100 条。
 
 ### 新增地址
 
+`location` 可省略，使用顾客在微信地图上选择的 GCJ-02 经纬度。服务校验经纬度范围并保留六位小数。编辑时可传 `removeLocation: true` 移除，旧客户端保留相同地址文字且没有提交坐标时沿用原标点。订单保留独立的配送坐标，取消或送达时删除该副本。标点不参与定价或配送范围校验。
+
 ```json
-{"name":"林小满","phone":"13800006218","area":"云栖花园","room":"3 幢 1 单元 602 室","tag":"家","isDefault":true}
+{"name":"林小满","phone":"13800006218","area":"云栖花园","room":"3 幢 1 单元 602 室","tag":"家","isDefault":true,"location":{"latitude":31.23,"longitude":121.47}}
 ```
 
 ### 提交订单

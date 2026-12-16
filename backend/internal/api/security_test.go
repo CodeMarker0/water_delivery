@@ -278,6 +278,7 @@ func TestClientQuota(t *testing.T) {
 
 func TestOrderThresholds(t *testing.T) {
 	s := setup(t)
+	s.manualDispatch(t)
 	now := time.Date(2031, 2, 5, 1, 0, 0, 0, time.UTC)
 	svc := shop.New(s.db)
 	svc.Now = func() time.Time { return now }
@@ -397,7 +398,7 @@ func TestReviewStockAndSuspendedCourier(t *testing.T) {
 	base := "/staff/orders/" + second
 	s.check(t, 200, "POST", base+"/approve", owner, "", nil, nil)
 	checkStock(0)
-	s.check(t, 200, "POST", base+"/accept", worker, "", nil, nil)
+	s.check(t, 200, "POST", base+"/claim", worker, "", nil, nil)
 	s.check(t, 200, "POST", base+"/dispatch", worker, "", nil, nil)
 	s.check(t, 204, "PUT", "/staff/members/"+code, owner, "", gin.H{"action": "suspend", "expectedRole": "courier", "confirmCode": code}, nil)
 	s.check(t, 401, "GET", base, worker, "", nil, nil)

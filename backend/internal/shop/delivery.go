@@ -45,6 +45,7 @@ func attach(tx *gorm.DB, a Scope, orders []*Order) error {
 	for _, x := range extras {
 		byID[x.OrderID] = x
 	}
+	targets := map[string]*Contact{}
 	for _, o := range orders {
 		x, exists := byID[o.ID]
 		if !exists {
@@ -52,8 +53,11 @@ func attach(tx *gorm.DB, a Scope, orders []*Order) error {
 		}
 		o.Extra = &x
 		redact(o, a)
+		if o.Address.Phone != "" && o.State != "done" && o.State != "cancelled" {
+			targets["o:"+o.ID] = &o.Address
+		}
 	}
-	return nil
+	return loadPoints(tx, targets)
 }
 
 func redact(o *Order, a Scope) {
@@ -112,6 +116,10 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 		if a.Role == RoleCourier {
 			switch action {
 			case "accept":
+			case "claim":
+				if x.AcceptedBy != SystemReceiver || x.Courier != "" {
+					return Forbidden
+				}
 			case "assign", "dispatch":
 				if x.Courier != "" {
 					if action == "assign" || x.Courier != actor {
@@ -133,7 +141,13 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 			return err
 		}
 		event := Entry{Category: "orders", Kind: action, Reference: o.ID, Member: customer.Code, CreatedAt: ms}
+		dispatchKind := ""
 		switch action {
+		case "claim":
+			if actor == "" || a.CustomerID == 0 || x.AcceptedBy != SystemReceiver || x.Courier != "" || (o.State != "accepted" && o.State != "scheduled") {
+				return Conflict
+			}
+			x.Courier, x.CourierName = actor, name
 		case "assign":
 			assignee = strings.ToUpper(strings.TrimSpace(assignee))
 			if o.State != "accepted" && o.State != "scheduled" && o.State != "delivering" {
@@ -183,9 +197,12 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 				if err = reserveStock(tx, o, ms); err != nil {
 					return err
 				}
-				if err = queueNotices(tx, o.ID, "new", "", ms); err != nil {
+				o.State = next
+				dispatchKind, err = prepareDispatch(tx, &o, &x, now)
+				if err != nil {
 					return err
 				}
+				next = o.State
 			}
 			if action == "accept" {
 				x.AcceptedBy, x.AcceptedName = actor, name
@@ -199,6 +216,9 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 			}
 		}
 		if o.State == "cancelled" || o.State == "done" {
+			if err = putPoint(tx, "o:"+o.ID, nil); err != nil {
+				return err
+			}
 			if o.State == "cancelled" {
 				if err = releaseStock(tx, o, a, ms); err != nil {
 					return err
@@ -220,8 +240,17 @@ func (s *Service) UpdateOrder(ctx context.Context, scope Scope, id, action, assi
 		if err = entry(tx, a, event); err != nil {
 			return err
 		}
+		if dispatchKind != "" {
+			if err = publishDispatch(tx, o, customer, dispatchKind, ms); err != nil {
+				return err
+			}
+		}
 		o.Extra = &x
 		redact(&o, a)
+		if o.Address.Phone != "" && o.State != "done" && o.State != "cancelled" {
+			o.Address.Location, err = getPoint(tx, "o:"+o.ID)
+			return err
+		}
 		return nil
 	})
 	return o, err

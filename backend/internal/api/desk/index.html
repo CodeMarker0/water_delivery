@@ -60,14 +60,18 @@
         </div><button id="notify" class="link">开启浏览器新单提醒</button></div>
         <div id="metrics" class="metrics"></div>
         <div id="snapshot" class="line-items"></div>
+        <div class="panel dispatch-settings">
+          <div><h2>自动接单</h2><p id="dispatch-info">正在读取接单设置</p></div>
+          <button id="auto-accept" role="switch" aria-label="自动接单" aria-checked="false" disabled><span></span></button>
+        </div>
         <button id="reviews" class="control" hidden></button>
-        <div class="subhead"><h2>待接订单</h2><button class="link" id="all-orders">查看全部订单 ›</button></div>
+        <div class="subhead"><h2>等待安排配送</h2><button class="link" id="all-orders">查看全部订单 ›</button></div>
         <div id="waiting"></div>
         <div id="report-detail"></div>
       </section>
       <section id="orders" class="view" hidden>
         <div class="toolbar"><div id="state" class="segments">
-          <button data-value="active" aria-pressed="true">进行中</button><button data-value="review">待核实</button><button data-value="pending">待接单</button>
+          <button data-value="active" aria-pressed="true">进行中</button><button data-value="review">待核实</button><button data-value="waiting">待配送</button><button data-value="pending">待接单</button>
           <button data-value="unpaid">待收款</button><button data-value="done">已送达</button>
           <button data-value="cancelled">已取消</button><button data-value="all">全部</button></div>
         </div>

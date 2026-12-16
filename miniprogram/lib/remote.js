@@ -9,6 +9,9 @@ let catalogRequest
 let catalogHost
 let orderingEnabled
 let allowPhone = false
+let center
+const mapCenter = () => catalogHost === api.origin() ? center : null
+function setCenter(value) { center = value || null }
 let visitRequest
 let listVersion = 0
 let addressVersion = 0
@@ -80,6 +83,7 @@ function loadCatalog() {
     catalogHost = host
     orderingEnabled = data.orderingEnabled !== false
     allowPhone = data.phoneEnabled === true
+    setCenter(data.mapCenter)
     if (!orderingEnabled) forgetAccount()
     return days
   }).finally(() => {
@@ -261,5 +265,5 @@ async function submit(page) {
   return order
 }
 
-module.exports = { enabled, catalogOnly, canOrder, loadCatalog, visit, phoneEnabled, addresses, putAddress, deleteAddress, orders, detail, finish, submit,
+module.exports = { mapCenter, setCenter, enabled, catalogOnly, canOrder, loadCatalog, visit, phoneEnabled, addresses, putAddress, deleteAddress, orders, detail, finish, submit,
   me, fetchData, attemptKey }

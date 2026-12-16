@@ -1,6 +1,16 @@
 <import src="../../ui/common.wxml" />
 <template is="header" data="{{nav,title}}" />
 <view class="page-body edit-page">
+  <view class="group quick">
+    <view class="split quick-top">
+      <view class="strong">智能填写</view>
+      <button class="quick-button row blue" hover-class="pressed" bindtap="readPaste" disabled="{{pasting || saving}}" loading="{{pasting}}"><image wx:if="{{!paste}}" src="/assets/icons/copy.png" />{{paste ? '识别信息' : '粘贴并识别'}}</button>
+    </view>
+    <textarea class="raw" value="{{paste}}" bindinput="pasteInput" maxlength="601" placeholder="粘贴姓名、手机号和地址，自动填入下方" auto-height="{{true}}" show-confirm-bar="{{false}}" />
+    <view class="row paste-result" wx:if="{{pasteStatus}}">
+      <text class="fill">{{pasteStatus}}</text><button wx:if="{{canUndo}}" class="blue" bindtap="undo">撤回</button>
+    </view>
+  </view>
   <view class="group">
     <view class="cell">
       <text class="field-label">收货人</text>
@@ -15,11 +25,20 @@
   <view class="group">
     <view class="cell">
       <text class="field-label">所在地址</text>
-      <input class="fill" placeholder="街道、小区或大厦名称" maxlength="40" value="{{form.area}}" data-field="area" bindinput="field" />
+      <textarea auto-height="{{true}}" class="fill place-input" placeholder="街道、小区或大厦名称" maxlength="40" value="{{form.area}}" data-field="area" bindinput="field" bindblur="anchorPoint" />
     </view>
     <view class="cell">
       <text class="field-label">详细地址</text>
-      <input class="fill" placeholder="楼栋、单元、门牌号" maxlength="60" value="{{form.room}}" data-field="room" bindinput="field" />
+      <textarea auto-height="{{true}}" class="fill place-input" placeholder="楼栋、单元、门牌号" maxlength="60" value="{{form.room}}" data-field="room" bindinput="field" />
+    </view>
+    <view wx:if="{{canPin || form.location}}" class="cell row map-row">
+      <button wx:if="{{canPin}}" class="row fill choose-pin" bindtap="pin" hover-class="pressed">
+        <image src="/assets/icons/location-blue.png" />
+        <text class="blue">{{form.location ? '已标记配送点' : '地图标点'}}</text>
+        <text class="muted label">{{form.location ? '更改' : '选填，方便送水员导航'}}</text>
+        <template wx:if="{{!form.location}}" is="chevron" />
+      </button>
+      <button wx:if="{{form.location}}" bindtap="clearPin" class="clear-pin muted">移除</button>
     </view>
     <view class="cell">
       <text class="field-label">地址标签</text>
@@ -34,7 +53,7 @@
       <switch checked="{{isDefault}}" color="#087af6" disabled="{{only}}" bindchange="toggle" />
     </view>
   </view>
-  <view class="address-notice muted">{{online ? (canUsePhone ? '可手动填写或使用微信手机号。确认保存后，收货信息将用于订单配送。' : '地址将保存到送水服务，用于订单配送。') : '演示地址只保存在本机，请使用虚构信息体验。'}}</view>
+  <view class="address-notice muted">粘贴内容只在本机识别。{{form.location ? '保存时会一并提交你标记的配送点。' : ''}}{{online ? (canUsePhone ? '可手动填写或使用微信手机号。确认保存后，收货信息将用于订单配送。' : '地址将保存到送水服务，用于订单配送。') : '演示地址只保存在本机，请使用虚构信息体验。'}}</view>
   <button wx:if="{{editing}}" class="danger" hover-class="pressed" bindtap="remove">删除地址</button>
   <view class="footer-space"></view>
 </view>

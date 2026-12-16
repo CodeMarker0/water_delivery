@@ -1,0 +1,6 @@
+@import "../../ui/management.wxss";
+.cell image { width:38rpx; height:38rpx; }
+.cell .chevron { margin-left:14rpx; }
+.manage .cell { min-height:103rpx; }
+.manage .cell button, .manage button.cell { width:100%; font-size:30rpx; }
+.manage .hint { line-height:1.65; }

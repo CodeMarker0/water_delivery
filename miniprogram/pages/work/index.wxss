@@ -58,3 +58,11 @@
 .team { max-height: 55vh; }
 .team .icon { margin-left: 16rpx; }
 .error { color: #bd432e; padding: 26rpx; }
+.dispatch-link { padding:0 28rpx; font-size:28rpx; margin-bottom:16rpx; }
+.dispatch-link button { min-height:90rpx; }
+.dispatch-link button + button { border-top:1rpx solid var(--line); }
+.dispatch-link .chevron { margin-left:12rpx; }
+.route { margin:15rpx 0 0; gap:20rpx; flex-wrap:wrap; }
+.direction { padding:14rpx 24rpx; background:#ebf4ff; color:var(--blue); font-weight:550; font-size:26rpx; border-radius:38rpx; }
+.direction image { width:31rpx; height:31rpx; margin-right:10rpx; }
+.copy-address { font-size:26rpx; min-height:60rpx; }

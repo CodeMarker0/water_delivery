@@ -53,7 +53,7 @@ func (a *API) protectAction(c *gin.Context) {
 	case "PUT /team":
 		reject(c, 403, "use_members", "请在会员详情核对身份后操作")
 		return
-	case "POST /web/decide", "PUT /members/:code", "PUT /offers", "POST /coupons", "POST /orders/:id/collect", "POST /orders/:id/approve", "POST /orders/:id/cancel":
+	case "POST /web/decide", "PUT /dispatch-settings", "PUT /members/:code", "PUT /offers", "POST /coupons", "POST /orders/:id/collect", "POST /orders/:id/approve", "POST /orders/:id/cancel":
 	default:
 		c.Next()
 		return
@@ -115,6 +115,24 @@ func amountText(fen int64) string { return fmt.Sprintf("¥%d.%02d", fen/100, fen
 
 func (a *API) actionSummary(c *gin.Context, action string, raw []byte) (string, error) {
 	switch action {
+	case "/dispatch-settings":
+		var in shop.DispatchChange
+		if json.Unmarshal(raw, &in) != nil {
+			return "", shop.Invalid
+		}
+		if in.AutoAccept != nil {
+			if *in.AutoAccept {
+				return "开启自动接单", nil
+			}
+			return "关闭自动接单", nil
+		}
+		if in.ClearCenter {
+			return "恢复全国地图", nil
+		}
+		if in.Center != nil {
+			return fmt.Sprintf("调整公开地图中心 · %.5f，%.5f", in.Center.Latitude, in.Center.Longitude), nil
+		}
+		return "", shop.Invalid
 	case "/members/:code":
 		code := strings.ToUpper(c.Param("code"))
 		var in shop.MemberEdit

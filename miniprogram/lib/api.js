@@ -93,7 +93,7 @@ async function request(path, options = {}) {
     const session = sessionFor(host)
     try {
       const token = await session
-      const sensitive = method !== 'GET' && /^\/staff\/(?:members\/[A-Z2-7]{12}|orders\/[^/]+\/(?:cancel|collect|approve)|coupons|offers|web\/decide)$/.test(path)
+      const sensitive = method !== 'GET' && /^\/staff\/(?:members\/[A-Z2-7]{12}|orders\/[^/]+\/(?:cancel|collect|approve)|coupons|offers|dispatch-settings|web\/decide)$/.test(path)
       if (sensitive && host === productionOrigin) headers['X-WeChat-Confirm'] = (await wechatCode()).code
       return await send(host, path, method, data, { ...headers, Authorization: 'Bearer ' + token }, binary)
     } catch (error) {

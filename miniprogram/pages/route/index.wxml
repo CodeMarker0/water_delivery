@@ -1,0 +1,41 @@
+<import src="../../ui/common.wxml" />
+<template is="header" data="{{nav,title:'配送地图'}}" />
+<view class="route-page" style="top:{{nav.total}}px">
+  <view wx:if="{{!ready || error || !total}}" class="empty">
+    <view class="empty-title">{{error || (!ready ? '正在查看配送任务…' : '暂无需要配送的订单')}}</view>
+    <view wx:if="{{ready && !error}}" class="muted label">{{owner ? '接单后可在这里查看配送点' : '认领或收到指派后，可在这里查看配送点'}}</view>
+    <button wx:if="{{ready}}" bindtap="refresh" class="secondary">刷新</button>
+  </view>
+  <block wx:else>
+    <map wx:if="{{count && hasMap}}" id="route" class="map" show-location="{{false}}" enable-rotate="{{false}}"
+      latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" markers="{{markers}}" include-points="{{points}}"
+      bindmarkertap="marker" bindcallouttap="marker" />
+    <view class="split heading">
+      <view>
+        <view class="strong">{{owner ? '全站配送' : '我的配送'}} · {{total}} 单</view>
+        <view class="muted caption">{{!hasMap ? '当前环境无法显示地图，可复制地址' : count ? count + ' 单已标点，按送达时间排列' : '顾客未标点，可复制地址到地图软件'}}</view>
+      </view>
+      <button class="blue label" wx:if="{{count > 1 && hasMap}}" bindtap="overview">查看全图</button>
+      <button class="blue label" bindtap="refresh">刷新</button>
+    </view>
+    <scroll-view scroll-y="{{true}}" class="stop-list {{count && hasMap ? 'with-map' : ''}}" scroll-into-view="{{anchor}}" scroll-with-animation="{{true}}">
+      <view class="stop row {{selected === item.id ? 'current' : ''}}" wx:for="{{stops}}" wx:key="id" id="stop{{item.number}}" bindtap="choose" data-number="{{item.number}}">
+        <view class="number center">{{item.number}}</view>
+        <view class="fill">
+          <view class="split caption"><text class="muted">{{item.slot}}</text><text class="muted truncate">{{item.label}}</text></view>
+          <view class="address strong">{{item.address}}</view>
+          <view class="row actions">
+            <button wx:if="{{item.point}}" class="direction" catchtap="route" data-id="{{item.id}}" data-action="navigate"><image src="/assets/icons/location-blue.png" />导航</button>
+            <button class="blue" catchtap="route" data-id="{{item.id}}" data-action="copy">复制地址</button>
+            <text wx:if="{{!item.point}}" class="muted caption">未标点</text>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="row pagination" wx:if="{{offset || more}}">
+      <button class="blue" disabled="{{!offset}}" data-delta="-1" bindtap="turn">上一页</button>
+      <text class="muted">{{offset + 1}}–{{offset + total}}</text>
+      <button class="blue" disabled="{{!more}}" data-delta="1" bindtap="turn">下一页</button>
+    </view>
+  </block>
+</view>

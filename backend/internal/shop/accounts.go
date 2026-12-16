@@ -115,7 +115,12 @@ func (s *Service) Addresses(ctx context.Context, id uint64) ([]Address, error) {
 		Joins("JOIN customers ON customers.id = addresses.customer_id").
 		Where("addresses.customer_id = ?", id).
 		Order("current_default DESC, addresses.created_at DESC, addresses.id DESC").Find(&rows).Error
-	if len(rows) > 0 {
+	if err == nil && len(rows) > 0 {
+		targets := make(map[string]*Contact, len(rows))
+		for i := range rows {
+			targets["a:"+rows[i].ID] = &rows[i].Contact
+		}
+		err = loadPoints(db, targets)
 		rows[0].IsDefault = true
 	}
 	return rows, err
@@ -123,7 +128,8 @@ func (s *Service) Addresses(ctx context.Context, id uint64) ([]Address, error) {
 
 type AddressInput struct {
 	Contact
-	IsDefault bool `json:"isDefault"`
+	RemoveLocation bool `json:"removeLocation"`
+	IsDefault      bool `json:"isDefault"`
 }
 
 var phone = regexp.MustCompile("^1[3-9][0-9]{9}$")
@@ -156,6 +162,13 @@ func alternative(tx *gorm.DB, owner uint64, exclude string) (string, error) {
 }
 
 func (s *Service) PutAddress(ctx context.Context, owner uint64, id string, input AddressInput) (Address, error) {
+	if input.Location != nil && (input.RemoveLocation || !input.Location.valid()) {
+		return Address{}, Invalid
+	}
+	if input.Location != nil {
+		p := input.Location.rounded()
+		input.Location = &p
+	}
 	if err := input.Contact.validate(); err != nil {
 		return Address{}, err
 	}
@@ -177,10 +190,20 @@ func (s *Service) PutAddress(ctx context.Context, owner uint64, id string, input
 			if err := tx.Where("customer_id = ? AND id = ?", owner, id).Take(&addr).Error; err != nil {
 				return notFound(err)
 			}
+			if input.Location == nil && !input.RemoveLocation && addr.Area == input.Area && addr.Room == input.Room {
+				keep, e := getPoint(tx, "a:"+addr.ID)
+				if e != nil {
+					return e
+				}
+				input.Location = keep
+			}
 			addr.Contact = input.Contact
 			if err := tx.Model(&addr).Select("Name", "Phone", "Area", "Room", "Tag").Updates(&addr).Error; err != nil {
 				return err
 			}
+		}
+		if err := putPoint(tx, "a:"+addr.ID, addr.Location); err != nil {
+			return err
 		}
 		next := c.DefaultAddressID
 		if input.IsDefault || next == "" {
@@ -211,6 +234,9 @@ func (s *Service) DeleteAddress(ctx context.Context, owner uint64, id string) er
 		}
 		if res.RowsAffected == 0 {
 			return Missing
+		}
+		if err := putPoint(tx, "a:"+id, nil); err != nil {
+			return err
 		}
 		if c.DefaultAddressID != id {
 			return nil

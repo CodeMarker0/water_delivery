@@ -132,6 +132,7 @@ func (a *API) routes() *gin.Engine {
 	}
 	staff := user.Group("/staff", a.staff, a.protectAction)
 	staff.POST("/subscribe", a.subscribe)
+	staff.GET("/destinations", a.destinations)
 	a.registerStation(staff)
 	merchant := v.Group("/merchant", a.merchant, a.protectAction)
 	merchant.DELETE("/session", a.webLogout)
@@ -164,7 +165,7 @@ func fail(c *gin.Context, err error) {
 		status = 403
 	case shop.Missing:
 		status = 404
-	case shop.Conflict, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable, shop.CouponUnavailable, shop.PaymentUnavailable, shop.StockChanged, shop.StockShortage:
+	case shop.Conflict, shop.DispatchChanged, shop.ReusedKey, shop.PriceChanged, shop.InvalidTime, shop.Unavailable, shop.CouponUnavailable, shop.PaymentUnavailable, shop.StockChanged, shop.StockShortage:
 		status = 409
 	}
 	reject(c, status, p.Code, p.Message)
@@ -203,7 +204,12 @@ func (a *API) catalog(c *gin.Context) {
 	}
 	now := a.shop.Now()
 	a.attachPhotoURLs(c.Request.Context(), products)
-	c.JSON(200, gin.H{
+	settings, err := a.shop.Dispatch(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"mapCenter": settings.Center(), "autoAccept": settings.AutoAccept,
 		"products": products, "rules": shop.Policy, "slots": shop.Slots(now), "now": now.UnixMilli(),
 		"orderingEnabled": a.cfg.AuthMode != "catalog", "assetVersion": AssetVersion, "imageStorage": a.imageStorage(),
 		"phoneEnabled": a.phoneEnabled(),
@@ -295,7 +301,16 @@ func (a *API) orders(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"orders": orderViews(c, rows), "offset": offset, "limit": limit})
+	payload := gin.H{"orders": orderViews(c, rows), "offset": offset, "limit": limit}
+	if scope(c).Merchant && c.Query("signals") == "1" {
+		signals, e := a.shop.Signals(c.Request.Context(), scope(c))
+		if e != nil {
+			fail(c, e)
+			return
+		}
+		payload["signals"] = signals
+	}
+	c.JSON(200, payload)
 }
 
 func (a *API) detail(c *gin.Context) {

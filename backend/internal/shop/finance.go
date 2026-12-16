@@ -122,6 +122,7 @@ type Summary struct {
 	Spent       int64 `json:"spent"`
 	Outstanding int64 `json:"outstanding"`
 	Pending     int64 `json:"pending"`
+	Waiting     int64 `json:"waiting"`
 	Reviewing   int64 `json:"reviewing"`
 	Balance     int64 `json:"balance"`
 }
@@ -185,6 +186,9 @@ func (s *Service) Summary(ctx context.Context, p Period) (Summary, error) {
 		return r, err
 	}
 	if err = db.Model(&Order{}).Where("state = ?", "pending").Count(&r.Pending).Error; err != nil {
+		return r, err
+	}
+	if err = waitingOrders(db.Model(&Order{})).Count(&r.Waiting).Error; err != nil {
 		return r, err
 	}
 	if err = db.Model(&OrderInfo{}).Joins("JOIN orders ON orders.id = order_infos.order_id").Where("orders.state = ? AND order_infos.collected_at = 0", "done").Select("COALESCE(SUM(order_infos.cash_due),0)").Scan(&r.Outstanding).Error; err != nil {

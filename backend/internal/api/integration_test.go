@@ -141,7 +141,10 @@ func (s *testAPI) cleanupLogin(t *testing.T, user loginResult, subject string) {
 		userIDs := s.db.Model(&shop.Customer{}).Select("id").Where("subject = ?", subject)
 		myOrders := s.db.Model(&shop.Order{}).Select("id").Where("customer_id IN (?)", userIDs)
 		codes := s.db.Model(&shop.Member{}).Select("code").Where("customer_id IN (?)", userIDs)
+		dbAddresses := s.db.Model(&shop.Address{}).Select("CONCAT('a:',id)").Where("customer_id IN (?)", userIDs)
+		dbOrders := s.db.Model(&shop.Order{}).Select("CONCAT('o:',id)").Where("customer_id IN (?)", userIDs)
 		for _, err := range []error{
+			s.db.Where("reference IN (?) OR reference IN (?)", dbAddresses, dbOrders).Delete(&shop.DeliveryPoint{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.StaffAccess{}).Error,
 			s.db.Where("actor IN (?) OR target IN (?) OR target IN (?)", codes, codes, myOrders).Delete(&shop.AuditEvent{}).Error,
 			s.db.Where("customer_id IN (?)", userIDs).Delete(&shop.MemberVisit{}).Error,
@@ -187,6 +190,7 @@ func TestPublicCatalog(t *testing.T) {
 
 func TestOrderAPI(t *testing.T) {
 	s := setup(t)
+	s.manualDispatch(t)
 	user, other := s.login(t), s.login(t)
 	token := user.Token
 	s.check(t, 401, "GET", "/orders", "", "", nil, nil)
