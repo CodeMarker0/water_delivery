@@ -29,8 +29,9 @@
     </view>
     <view class="instructions" wx:else>
       <view class="strong">{{keyword ? '没找到这个区域' : (label || '先选一个位置')}}</view>
-      <view>{{keyword ? '可以缩短地名重试。找街道、小区或大厦，请打开「微信地图选点」。' : '在附近送水，可点「定位到附近」。给家人订水，也可以搜索收货城市或在微信地图中查找小区。'}}</view>
-      <view class="privacy">附近定位只用于缩小地图范围。{{station ? '确认的公共地标会展示给顾客。' : staff ? '确认补点仅用于本单配送。' : '只有确认并保存地址后，才会保存选中的配送点。'}}</view>
+      <view wx:if="{{keyword}}">可以缩短地名重试。{{canChoose ? '找小区或大厦，请打开「微信地图选点」。' : '请先搜索所在城市或区县，再放大地图选择具体入口。'}}</view>
+      <view wx:else>{{canLocate ? '人在收货地附近时，点「定位到附近」。' : ''}}{{canChoose ? '也可以搜索收货城市或在微信地图中查找小区。' : '输入城市或区县，选择对应区域。放大地图，点击收货楼栋或附近入口。'}}</view>
+      <view class="privacy">{{canLocate ? '附近定位只用于缩小地图范围。' : ''}}{{station ? '确认的公共地标会展示给顾客。' : staff ? '确认补点仅用于本单配送。' : '只有确认并保存地址后，才会保存选中的配送点。'}}</view>
     </view>
   </scroll-view>
   <block wx:else>
@@ -50,7 +51,7 @@
     </view>
     <view class="origin label" wx:if="{{baseLabel}}">{{baseLabel}}</view>
     <view class="hint">{{hint}}</view>
-    <view class="muted label">{{station ? '此位置将公开给顾客作为地图起点，请选择公共地标。' : staff ? '请核对后补点，只用于本单，不会修改顾客地址。' : '附近定位只用于找位置，保存地址时才提交选定的点。'}}</view>
+    <view class="muted label">{{station ? '此位置将公开给顾客作为地图起点，请选择公共地标。' : staff ? '请核对后补点，只用于本单，不会修改顾客地址。' : '保存地址时才提交选定的配送点。'}}</view>
     <button class="primary" disabled="{{busy || locating || !enabled}}" bindtap="save" loading="{{busy}}">{{station ? '使用这个中心' : staff ? '确认本单配送点' : '确认配送点'}}</button>
   </view>
   </block>

@@ -44,6 +44,19 @@
 - 微信原生功能依赖公众平台的 [wx.chooseLocation](https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.chooseLocation.html) 和 [wx.getFuzzyLocation](https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.getFuzzyLocation.html)。在微信后台核查两项接口开通状态和[用户隐私保护指引](https://developers.weixin.qq.com/miniprogram/dev/framework/user-privacy/PrivacyAuthorize.html)。应用仅在前台响应点击，不获取轨迹。定位拒绝、审核中或地图无法加载时，保留文字填写、区县搜索及复制地址。
 - 城市、区县匹配在本机进行。数据来自 [tmap-citycoordinate 1.0.1](https://www.npmjs.com/package/tmap-citycoordinate/v/1.0.1) 的区域参考中心，保留 MIT 许可。需要重建时下载对应版本的 npm 压缩包，执行 `python -B tools/build-places.py <压缩包路径>`。构建脚本校验包摘要。行政区划可能调整，只写小区名也不一定能定位。不会把参考中心直接作为导航目的地。
 
+### 按微信已开通的接口打包
+
+本地源码项目提供完整功能，便于开发者工具调试。上传前核对公众平台「开发管理 → 接口设置」，使用已开通且已配置隐私指引的功能。处于审核中的接口不能用于上传。执行下列命令之一，使用打印出的独立目录打开微信开发者工具。生成物位于 Git 忽略的 `.work` 目录，保留域名校验。上传成功还应在后台核对实际版本。
+
+| 已开通的接口 | 构建命令 |
+| --- | --- |
+| 无，使用区县搜索、文字估算及手动标点 | `node tools/package-trial.cjs manual` |
+| 仅微信地图选点 | `node tools/package-trial.cjs choose` |
+| 仅模糊定位 | `node tools/package-trial.cjs nearby` |
+| 两项均已开通 | `node tools/package-trial.cjs full` |
+
+构建会同时去除未启用的原生 API 和对应权限声明。区县搜索、手动补点、打开导航和订阅消息不依赖这两项定位权限。
+
 ## 登录与订单核实
 
 进入「我的 → 水站工作台 → 登录与安全」，用页面里的「扫一扫」扫描电脑上的二维码，或手动输入 12 位配对码。核对配对码、浏览器和用途，确认后返回电脑继续。配对码 2 分钟内有效，只能处理一次。如果不是本人发起，请拒绝。网页会话闲置约 20 分钟、连续登录满 4 小时或主动退出后失效。网页操作涉及授权、收款、取消、核实、会员、发券和活动配置时，需要本人再次核对具体内容。

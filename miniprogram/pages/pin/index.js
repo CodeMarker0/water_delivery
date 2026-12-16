@@ -1,6 +1,7 @@
 const ui = require('../../lib/ui')
 const { point } = require('../../lib/destination')
 const places = require('../../lib/places')
+const native = require('../../lib/native-location')
 const remote = require('../../lib/remote')
 const country = { latitude: 35.8, longitude: 104.1, scale: 3 }
 
@@ -28,8 +29,8 @@ Page({
     this.selection = null
     this.setData({
       ...this.base, title: station ? '默认地图中心' : this.job ? '确认配送点' : '地图标点', existing: !!existing,
-      station, label, staff: !!this.job, regionName: '', enabled: false, canChoose: !!wx.chooseLocation,
-      canLocate: !!wx.getFuzzyLocation, keyword: '', results: [], count: 0
+      station, label, staff: !!this.job, regionName: '', enabled: false, canChoose: !!native.choose,
+      canLocate: !!native.nearby, keyword: '', results: [], count: 0
     }, () => this.attachMap())
     this.describe(scale)
   },
@@ -89,19 +90,19 @@ Page({
   // Both calls are made only from an explicit user tap. Automatic lookup
   // uses the text index and never requests phone location.
   locate() {
-    if (this.data.locating || this.data.busy || !wx.getFuzzyLocation) return
+    if (this.data.locating || this.data.busy || !native.nearby) return
     this.setData({ locating: true, denied: false, error: '' })
-    wx.getFuzzyLocation({ type: 'gcj02',
+    native.nearby({ type: 'gcj02',
       success: result => this.showPosition(result, 14, '当前位置附近 · 请核对楼栋'),
       fail: err => this.locationError(err, 'scope.userFuzzyLocation')
     })
   },
   choose() {
-    if (this.data.locating || this.data.busy || !wx.chooseLocation) return
+    if (this.data.locating || this.data.busy || !native.choose) return
     this.setData({ locating: true, denied: false, error: '' })
     // Without a supplied center WeChat opens its native nearby picker.
     const center = this.data.scale > 7 ? point(this.data) : null
-    wx.chooseLocation({
+    native.choose({
       ...(center || {}),
       success: res => {
         const p = point(res)
