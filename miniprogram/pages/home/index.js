@@ -9,7 +9,8 @@ const remote = require('../../lib/remote')
 Page({
   data: {
     ...initialShop(true),
-    categories, covers, list: products, hasCovers: true, emptyList: false, category: '全部', slide: 0, solid: false
+    categories, covers, list: products, hasCovers: covers.length > 0, multipleCovers: covers.length > 1,
+    pageVisible: false, emptyList: false, category: '全部', slide: 0, solid: false
   },
   ...shop,
   onLoad(options = {}) {
@@ -22,10 +23,14 @@ Page({
   },
   onShareTimeline: share.timeline,
   onShow() {
+    this.setData({ pageVisible: true })
     if (remote.enabled()) return this.loadShop()
     this.renderShop(deliveryDays())
   },
-  onHide() { this.request = null },
+  onHide() {
+    this.request = null
+    this.setData({ pageVisible: false })
+  },
   onUnload() { this.request = null },
   async loadShop() {
     const request = this.request = {}
@@ -53,7 +58,8 @@ Page({
     const list = products.filter(p => category === '全部' || p.category === category)
     this.setData({
       address: currentAddress(), estimate, loading: false, ready: true, error: '',
-      covers: covers.slice(), hasCovers: covers.length > 0, list, emptyList: list.length === 0,
+      covers: covers.slice(), hasCovers: covers.length > 0, multipleCovers: covers.length > 1,
+      list, emptyList: list.length === 0,
       slide: Math.max(0, Math.min(this.data.slide, covers.length - 1))
     })
     this.refreshShop()
@@ -72,8 +78,13 @@ Page({
   },
   chooseAddress() { if (!this.data.catalogOnly) go('address', '?pick=1') },
   search() { go('search') },
-  changeSlide(event) { this.setData({ slide: event.detail.current }) },
-  jumpSlide(event) { this.setData({ slide: Number(event.currentTarget.dataset.index) }) },
+  changeSlide(event) { this.selectSlide(event.detail.current) },
+  jumpSlide(event) { this.selectSlide(Number(event.currentTarget.dataset.index)) },
+  selectSlide(index) {
+    if (Number.isInteger(index) && index >= 0 && index < this.data.covers.length && index !== this.data.slide) {
+      this.setData({ slide: index })
+    }
+  },
   filter(event) {
     const category = event.currentTarget.dataset.name
     const list = products.filter(p => category === '全部' || p.category === category)

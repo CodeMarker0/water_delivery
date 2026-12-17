@@ -127,6 +127,7 @@ const wx = {
   }
 }
 function leave() {
+  viewport.querySelectorAll('wx-swiper').forEach(stopSwiper)
   const p = current()
   if (p) {
     p._scroll = viewport.scrollTop
@@ -204,6 +205,27 @@ function fire(node, key, detail = {}) {
   const fn = node._attrs?.['catch' + key] || node._attrs?.['bind' + key]
   if (fn) current()[fn]({ currentTarget: node, target: node, detail })
 }
+// The native swiper handles autoplay itself. Mirror its WXML settings in the offline preview.
+function stopSwiper(node) {
+  clearTimeout(node._autoplayTimer)
+  node._autoplayTimer = null
+}
+function playSwiper(node) {
+  const a = node._attrs
+  if (!a.autoplay || node.children.length < 2 || node._dragging || document.hidden || !node.isConnected) {
+    stopSwiper(node)
+    return
+  }
+  if (node._autoplayTimer) return
+  node._autoplayTimer = setTimeout(() => {
+    node._autoplayTimer = null
+    if (!node.isConnected || document.hidden || node._dragging || !node._attrs.autoplay) return
+    const next = Number(node._attrs.current) + 1
+    if (next < node.children.length || node._attrs.circular) {
+      fire(node, 'change', { current: next % node.children.length, source: 'autoplay' })
+    }
+  }, Number(a.interval) || 5000)
+}
 function events(node, tag) {
   node.addEventListener('pointerdown', (e) => {
     if (!node._attrs?.bindtouchstart || e.target.closest('wx-button')) return
@@ -249,17 +271,28 @@ function events(node, tag) {
       (e) => {
         start = e.clientX
         node._swiped = false
+        node._dragging = true
+        stopSwiper(node)
       },
       true
     )
     node.addEventListener('pointerup', (e) => {
+      if (!node._dragging) return
+      node._dragging = false
       const dx = e.clientX - start
       if (Math.abs(dx) > 34) {
         node._swiped = true
         const len = node.children.length
         fire(node, 'change', { current: (Number(node._attrs.current) + (dx < 0 ? 1 : -1) + len) % len })
       }
+      playSwiper(node)
     })
+    const cancelDrag = () => {
+      node._dragging = false
+      playSwiper(node)
+    }
+    node.addEventListener('pointercancel', cancelDrag)
+    node.addEventListener('pointerleave', cancelDrag)
     node.addEventListener(
       'click',
       (e) => {
@@ -313,10 +346,13 @@ function patch(parent, children) {
     }
     patch(node, child.children)
     if (tag === 'wx-scroll-view' && a.scrollIntoView !== old.scrollIntoView) node.scrollTop = 0
-    if (tag === 'wx-swiper')
+    if (tag === 'wx-swiper') {
       Array.from(node.children).forEach(
         (item, i) => (item.style.transform = 'translateX(' + 100 * (i - a.current) + '%)')
       )
+      if (a.current !== old.current || a.interval !== old.interval) stopSwiper(node)
+      playSwiper(node)
+    }
   }
   while (parent.childNodes.length > index) parent.lastChild.remove()
 }
@@ -339,6 +375,7 @@ function draw() {
   patch(viewport, [render(p.data)])
 }
 viewport.addEventListener('scroll', () => current()?.onPageScroll?.({ scrollTop: viewport.scrollTop }))
+document.addEventListener('visibilitychange', () => viewport.querySelectorAll('wx-swiper').forEach(playSwiper))
 window.addEventListener('resize', layout)
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return

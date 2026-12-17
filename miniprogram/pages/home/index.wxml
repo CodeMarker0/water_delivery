@@ -22,7 +22,8 @@
 </view>
 <block wx:else>
 <view wx:if="{{hasCovers}}" class="showcase" style="height:calc(750rpx + {{inset}}px)">
-  <swiper class="covers" circular="{{true}}" duration="400" current="{{slide}}" bindchange="changeSlide">
+  <swiper class="covers" circular="{{multipleCovers}}" current="{{slide}}" bindchange="changeSlide"
+    autoplay="{{pageVisible && multipleCovers && !sheet && !stuck}}" interval="5000" duration="400">
     <swiper-item wx:for="{{covers}}" wx:key="id">
       <view class="scene" data-id="{{item.id}}" bindtap="inspect" style="background:{{item.color}};top:{{inset}}px">
         <image wx:if="{{inset > 0 && !item.custom}}" class="scene-image extend" src="{{item.image}}" mode="aspectFill" data-id="{{item.id}}" data-cover="1" binderror="imageError" />
@@ -38,7 +39,7 @@
       </view>
     </swiper-item>
   </swiper>
-  <view class="slide-dots row">
+  <view wx:if="{{multipleCovers}}" class="slide-dots row">
     <view wx:for="{{covers}}" wx:key="id" class="dot-hit center" bindtap="jumpSlide" data-index="{{index}}">
       <view class="dot {{index === slide ? 'current' : ''}}"></view>
     </view>

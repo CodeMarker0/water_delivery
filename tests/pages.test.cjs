@@ -53,6 +53,44 @@ test('native pages register and link to local images, templates and event handle
   }
 })
 
+test('home rotates multiple covers every five seconds and handles a shrinking catalog', t => {
+  const catalog = require('../miniprogram/lib/catalog')
+  t.after(() => catalog.resetProducts())
+  global.wx = {
+    getStorageSync() {}, setStorageSync() {},
+    getWindowInfo: () => ({ windowWidth: 390, statusBarHeight: 47 }),
+    getMenuButtonBoundingClientRect: () => ({ top: 53, left: 297, height: 32 })
+  }
+  const home = instance('pages/home/index')
+  const wxml = fs.readFileSync(path.join(root, 'pages/home/index.wxml'), 'utf8')
+  const swiper = wxml.match(/<swiper\s[^>]*>/)[0]
+  assert.match(swiper, /interval="5000"/)
+  assert.match(swiper, /autoplay="[^"]*multipleCovers/)
+  home.onLoad()
+  home.onShow()
+  assert.ok(home.data.pageVisible && home.data.multipleCovers)
+  home.changeSlide({ detail: { current: 1, source: 'autoplay' } })
+  assert.equal(home.data.slide, 1)
+  home.jumpSlide({ currentTarget: { dataset: { index: '2' } } })
+  home.onHide()
+  assert.equal(home.data.pageVisible, false)
+  home.onShow()
+  assert.equal(home.data.slide, 2)
+
+  catalog.applyProducts([catalog.product(covers[0].id)], {})
+  home.onShow()
+  assert.equal(home.data.hasCovers, true)
+  assert.equal(home.data.multipleCovers, false)
+  assert.equal(home.data.slide, 0)
+  home.changeSlide({ detail: { current: 2, source: 'autoplay' } })
+  assert.equal(home.data.slide, 0)
+  catalog.applyProducts([], {})
+  home.onShow()
+  assert.equal(home.data.hasCovers, false)
+  assert.equal(home.data.multipleCovers, false)
+  assert.equal(home.data.slide, 0)
+})
+
 test('home to direct checkout preserves the bag, clamps returns and prevents duplicate submits', () => {
   const routes = []
   global.wx = {
