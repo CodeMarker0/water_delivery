@@ -4,9 +4,7 @@
 
 [水站使用指南](deploy/station.md) · [后端配置与 API](backend/README.md) · [部署与回滚](deploy/README.md)
 
-| 选水 | 确认订单 | 水站工作台 | 经营详情 |
-| :---: | :---: | :---: | :---: |
-| ![首页选水](preview/online/home.png) | ![等量换桶和余额抵扣](preview/station/exchange.png) | ![接单与新单提醒](preview/station/reminders.png) | ![经营趋势](preview/station/report.png) |
+![顾客端离线演示，从选水、确认订单到查看配送进度](preview/overview.png)
 
 ## 现有功能
 
